@@ -13,6 +13,7 @@ function App() {
   const [selectedProfileGroup, setSelectedProfileGroup] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
   const [profiles, setProfiles] = useState([]);
+  const [editingProfileId, setEditingProfileId] = useState(null);
   const [profileForm, setProfileForm] = useState({
     name: "",
     description: "",
@@ -45,18 +46,37 @@ function App() {
       alert("Please enter valid image dimensions.");
       return;
     }
-    const newProfile = {
-      id: Date.now(),
-      group: selectedProfileGroup,
-      name: profileForm.name,
-      description: profileForm.description,
-      width: Number(profileForm.width),
-      height: Number(profileForm.height),
-      format: profileForm.format,
-      quality: Number(profileForm.quality),
-    };
 
-    setProfiles((previousProfiles) => [...previousProfiles, newProfile]);
+    if (editingProfileId !== null) {
+      setProfiles((previousProfiles) =>
+        previousProfiles.map((profile) =>
+          profile.id === editingProfileId
+            ? {
+                ...profile,
+                name: profileForm.name,
+                description: profileForm.description,
+                width: Number(profileForm.width),
+                height: Number(profileForm.height),
+                format: profileForm.format,
+                quality: Number(profileForm.quality),
+              }
+            : profile,
+        ),
+      );
+    } else {
+      const newProfile = {
+        id: Date.now(),
+        group: selectedProfileGroup,
+        name: profileForm.name,
+        description: profileForm.description,
+        width: Number(profileForm.width),
+        height: Number(profileForm.height),
+        format: profileForm.format,
+        quality: Number(profileForm.quality),
+      };
+
+      setProfiles((previousProfiles) => [...previousProfiles, newProfile]);
+    }
 
     setProfileForm({
       name: "",
@@ -67,7 +87,36 @@ function App() {
       quality: 85,
     });
 
+    setEditingProfileId(null);
     setIsCreatingProfile(false);
+  };
+
+  const handleEditProfile = (profile) => {
+    setProfileForm({
+      name: profile.name,
+      description: profile.description,
+      width: String(profile.width),
+      height: String(profile.height),
+      format: profile.format,
+      quality: profile.quality,
+    });
+
+    setEditingProfileId(profile.id);
+    setIsCreatingProfile(true);
+  };
+
+  const handleDeleteProfile = (profileId) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this profile?",
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setProfiles((previousProfiles) =>
+      previousProfiles.filter((profile) => profile.id !== profileId),
+    );
   };
 
   return (
@@ -393,7 +442,13 @@ function App() {
                   <div>
                     <h3>IZZI</h3>
                     <p>Image profiles for the IZZI platform.</p>
-                    <span>0 profiles</span>
+                    <span>
+                      {
+                        profiles.filter((profile) => profile.group === "IZZI")
+                          .length
+                      }{" "}
+                      profiles
+                    </span>
                   </div>
                 </div>
 
@@ -407,7 +462,14 @@ function App() {
                   <div>
                     <h3>Social Media</h3>
                     <p>Profiles for Instagram, Facebook, LinkedIn and more.</p>
-                    <span>0 profiles</span>
+                    <span>
+                      {
+                        profiles.filter(
+                          (profile) => profile.group === "Social Media",
+                        ).length
+                      }{" "}
+                      profiles
+                    </span>
                   </div>
                 </div>
 
@@ -421,7 +483,14 @@ function App() {
                   <div>
                     <h3>My Custom Profiles</h3>
                     <p>Create and manage your own image specifications.</p>
-                    <span>0 profiles</span>
+                    <span>
+                      {
+                        profiles.filter(
+                          (profile) => profile.group === "My Custom Profiles",
+                        ).length
+                      }{" "}
+                      profiles
+                    </span>
                   </div>
                 </div>
               </div>
@@ -524,7 +593,9 @@ function App() {
                               type="button"
                               onClick={handleCreateProfile}
                             >
-                              Create Profile
+                              {editingProfileId !== null
+                                ? "Save Changes"
+                                : "Create Profile"}
                             </button>
 
                             <button
@@ -579,7 +650,14 @@ function App() {
                           Your saved image specifications will appear here.
                         </p>
                       </div>
-                      <span>0 profiles</span>
+                      <span>
+                        {
+                          profiles.filter(
+                            (profile) => profile.group === selectedProfileGroup,
+                          ).length
+                        }{" "}
+                        profiles
+                      </span>
                     </div>
 
                     {profiles.filter(
@@ -605,6 +683,26 @@ function App() {
                               <p>
                                 {profile.format} · Quality: {profile.quality}%
                               </p>
+
+                              <div className="profile-card-actions">
+                                <button
+                                  className="secondary-button"
+                                  type="button"
+                                  onClick={() => handleEditProfile(profile)}
+                                >
+                                  Edit
+                                </button>
+
+                                <button
+                                  className="secondary-button"
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteProfile(profile.id)
+                                  }
+                                >
+                                  Delete
+                                </button>
+                              </div>
                             </div>
                           ))}
                       </div>
