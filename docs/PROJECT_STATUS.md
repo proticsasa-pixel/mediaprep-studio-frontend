@@ -1,0 +1,146 @@
+# MediaPrep Studio — Project Status
+
+**Last updated:** December 4, 2026  
+**Current priority:** Complete the frontend as quickly as possible.
+
+## 1. Project Overview
+
+MediaPrep Studio is a web application for preparing, resizing, optimizing and organizing images for digital publishing and educational materials.
+
+The application uses:
+- Frontend: React + Vite
+- Backend: Python + Flask
+- Database: PostgreSQL
+- Image processing: Pillow
+- Authentication: JWT
+
+## 2. Project Structure
+
+```text
+MediaPrepStudio/
+├── backend/
+├── frontend/
+└── docs/
+    └── PROJECT_STATUS.md
+```
+
+Frontend and backend are maintained in separate Git repositories.
+
+## 3. GitHub Repositories
+
+- Frontend: https://github.com/proticsasa-pixel/mediaprep-studio-frontend
+- Backend: https://github.com/proticsasa-pixel/mediaprep-studio-backend
+
+## 4. Frontend — Completed Features
+
+### Application layout
+- React + Vite application created.
+- Main application layout and sidebar implemented.
+- Dashboard page implemented.
+- My Projects page with demonstration content.
+- Image Profiles page implemented.
+
+### Image Profiles
+- Three profile groups:
+  - IZZI
+  - Social Media
+  - My Custom Profiles
+- Create image profiles.
+- Edit existing profiles.
+- Delete profiles.
+- Dynamic profile counts.
+- Profile form validation.
+- Cancel and reset form functionality.
+- Profiles stored in React state (not yet persisted in the database).
+
+### Design
+- Main application styling implemented.
+- Responsive layout foundation.
+- Profile cards and forms styled.
+
+## 5. Latest Confirmed Frontend Git Commit
+
+Commit: `399bea4`
+
+Message: `Improve profile form cancellation and editing`
+
+Status: Successfully pushed to GitHub.
+
+## 6. Frontend — Remaining Work
+
+1. Complete application navigation and interface.
+2. Build Image Preparation screen.
+3. Implement image upload and preview.
+4. Implement profile selection.
+5. Implement crop and resize controls.
+6. Implement image format and quality settings.
+7. Implement image preparation and download interface.
+8. Complete Projects functionality.
+9. Build login and registration interfaces.
+10. Connect frontend to Flask API.
+11. Final responsive adjustments and testing.
+
+## 7. Backend — Current Status
+
+Development environment and dependencies installed.
+
+Installed:
+- Flask
+- Flask-SQLAlchemy
+- Flask-Migrate
+- Flask-JWT-Extended
+- Flask-CORS
+- psycopg
+- Pillow
+- python-dotenv
+
+Backend API, database models, authentication and business logic still need to be completed and verified.
+
+## 8. Agreed Development Workflow
+
+The current priority is rapid completion of the frontend.
+
+Development rules:
+- Work in clearly defined functional stages.
+- Prepare complete code sections whenever practical.
+- Avoid unnecessary changes to existing working code.
+- Test every completed stage.
+- Save files locally.
+- Create Git commits after tested milestones.
+- Push completed commits to GitHub.
+- Update this document after every major milestone.
+- Maintain compatibility with the existing React + Vite architecture.
+
+## 9. Current Development Stage
+
+**Current stage:** Frontend development.
+
+**Next task:** Complete application navigation and begin the Image Preparation interface.
+
+**Last confirmed state:** Frontend changes committed and pushed successfully. No known outstanding Git changes at the last confirmed checkpoint.
+
+## 10. Important Product Decisions
+
+Profile groups:
+- IZZI
+- Social Media
+- My Custom Profiles
+
+There are no separate Web & Digital or Print profile groups.
+
+All profile groups use the shared Image Preparation tool.
+
+IZZI image specifications have not yet been confirmed. Do not invent official IZZI requirements.
+
+## 11. Continuity Instructions
+
+When continuing this project in a new conversation:
+
+1. Read this document first.
+2. Check the current Git status.
+3. Verify the latest frontend and backend commits.
+4. Identify the last completed and tested milestone.
+5. Continue from the next unfinished task.
+6. Do not repeat completed work or change agreed architecture without discussion.
+
+The user is a beginner in programming and prefers precise, step-by-step implementation instructions. During the current deadline period, prioritize complete working solutions over extended programming lessons.
