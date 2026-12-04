@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
+import Cropper from "react-easy-crop";
+import "react-easy-crop/react-easy-crop.css";
 import "./App.css";
 
 import {
   LayoutDashboard,
   FolderOpen,
   SlidersHorizontal,
+  Image,
   Settings,
 } from "lucide-react";
 
@@ -22,6 +25,62 @@ function App() {
     format: "JPG",
     quality: 85,
   });
+  const [selectedImage, setSelectedImage] = useState(null);
+  const fileInputRef = useRef(null);
+  const [selectedProfileId, setSelectedProfileId] = useState("");
+  const selectedProfile = profiles.find(
+    (profile) => profile.id === Number(selectedProfileId),
+  );
+
+  const [cropMode, setCropMode] = useState("crop");
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
+
+  const handleImageSelect = (event) => {
+    const file = event.target.files[0];
+
+    if (!file) {
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      alert("Please select a valid image file.");
+      event.target.value = "";
+      return;
+    }
+
+    const maxSize = 20 * 1024 * 1024;
+
+    if (file.size > maxSize) {
+      alert("Image size must not exceed 20 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const imageUrl = URL.createObjectURL(file);
+
+    setSelectedImage({
+      file,
+      url: imageUrl,
+      name: file.name,
+      size: file.size,
+      type: file.type,
+    });
+  };
+
+  const handleRemoveImage = () => {
+    if (selectedImage?.url) {
+      URL.revokeObjectURL(selectedImage.url);
+    }
+
+    setSelectedImage(null);
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
   const handleProfileChange = (event) => {
     const { name, value } = event.target;
 
@@ -177,6 +236,19 @@ function App() {
           >
             <SlidersHorizontal size={19} strokeWidth={1.8} />
             <span>Image Profiles</span>
+          </a>
+          <a
+            href="#"
+            className={`nav-link ${
+              activePage === "image-preparation" ? "active" : ""
+            }`}
+            onClick={(event) => {
+              event.preventDefault();
+              setActivePage("image-preparation");
+            }}
+          >
+            <Image size={19} strokeWidth={1.8} />
+            <span>Image Preparation</span>
           </a>
         </nav>
 
@@ -729,6 +801,242 @@ function App() {
                 )}
               </div>
             )}
+          </section>
+        )}
+
+        {activePage === "image-preparation" && (
+          <section className="dashboard">
+            <div className="welcome-section">
+              <div>
+                <h1>Image Preparation</h1>
+                <p>
+                  Upload, resize and optimize images using your saved profiles.
+                </p>
+              </div>
+            </div>
+
+            <div className="section-heading">
+              <div>
+                <h2>Prepare Your Image</h2>
+                <p className="section-description">
+                  Select an image and choose your preparation profile.
+                </p>
+              </div>
+            </div>
+
+            <div className="preparation-layout">
+              <div className="preparation-main">
+                <div className="preparation-panel">
+                  <h3>Upload Image</h3>
+                  <p>Choose an image from your computer to get started.</p>
+
+                  <div className="upload-area">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleImageSelect}
+                      hidden
+                    />
+
+                    <Image size={38} strokeWidth={1.5} />
+
+                    <h3>Drop your image here</h3>
+                    <p>or click to browse files</p>
+
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Choose Image
+                    </button>
+
+                    <span>JPG, PNG or WebP · Maximum 20 MB</span>
+                  </div>
+                </div>
+
+                <div className="preparation-panel">
+                  <h3>Image Preview</h3>
+                  <div className="image-preview-section">
+                    {selectedImage ? (
+                      <>
+                        {selectedProfile && (
+                          <div className="crop-controls">
+                            <div className="crop-mode-buttons">
+                              <button
+                                type="button"
+                                className={cropMode === "crop" ? "active" : ""}
+                                onClick={() => setCropMode("crop")}
+                              >
+                                Crop
+                              </button>
+
+                              <button
+                                type="button"
+                                className={cropMode === "fit" ? "active" : ""}
+                                onClick={() => setCropMode("fit")}
+                              >
+                                Fit
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              onClick={() => {
+                                setCrop({ x: 0, y: 0 });
+                                setZoom(1);
+                              }}
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="cropper-container">
+                          {selectedProfile && cropMode === "crop" ? (
+                            <Cropper
+                              image={selectedImage.url}
+                              crop={crop}
+                              zoom={zoom}
+                              aspect={
+                                selectedProfile.width / selectedProfile.height
+                              }
+                              onCropChange={setCrop}
+                              onZoomChange={setZoom}
+                              onCropComplete={(_, croppedAreaPixels) =>
+                                setCroppedAreaPixels(croppedAreaPixels)
+                              }
+                            />
+                          ) : (
+                            <img
+                              src={selectedImage.url}
+                              alt={`Preview of ${selectedImage.name}`}
+                              className="fit-preview"
+                            />
+                          )}
+                        </div>
+
+                        {cropMode === "crop" && (
+                          <div className="zoom-control">
+                            <label htmlFor="image-zoom">
+                              Zoom: {zoom.toFixed(1)}×
+                            </label>
+
+                            <input
+                              id="image-zoom"
+                              type="range"
+                              min="1"
+                              max="4"
+                              step="0.1"
+                              value={zoom}
+                              onChange={(event) =>
+                                setZoom(Number(event.target.value))
+                              }
+                            />
+                          </div>
+                        )}
+                      </>
+                    ) : selectedImage ? (
+                      <div className="preview-placeholder">
+                        <Image size={42} strokeWidth={1.4} />
+                        <p>Select an image profile to preview cropping.</p>
+                      </div>
+                    ) : (
+                      <div className="preview-placeholder">
+                        <Image size={42} strokeWidth={1.4} />
+                        <p>Your image preview will appear here.</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedImage && (
+                    <div className="image-file-info">
+                      <div>
+                        <strong>{selectedImage.name}</strong>
+                        <span>{selectedImage.type}</span>
+                      </div>
+                      <span>
+                        {(selectedImage.size / (1024 * 1024)).toFixed(2)} MB
+                      </span>
+                      <button
+                        type="button"
+                        className="remove-image-button"
+                        onClick={handleRemoveImage}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="preparation-sidebar">
+                <div className="preparation-panel">
+                  <h3>Profile Selection</h3>
+                  <p>Choose a profile for image preparation.</p>
+
+                  <select
+                    className="preparation-select"
+                    value={selectedProfileId}
+                    onChange={(event) =>
+                      setSelectedProfileId(event.target.value)
+                    }
+                  >
+                    <option value="" disabled>
+                      Select an image profile
+                    </option>
+                    {profiles.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.group} – {profile.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="preparation-panel">
+                  <h3>Preparation Settings</h3>
+                  <p>Selected profile specifications.</p>
+
+                  <div className="settings-placeholder">
+                    <span>Width</span>
+                    <strong>
+                      {selectedProfile ? `${selectedProfile.width} px` : "—"}
+                    </strong>
+                  </div>
+
+                  <div className="settings-placeholder">
+                    <span>Height</span>
+                    <strong>
+                      {selectedProfile ? `${selectedProfile.height} px` : "—"}
+                    </strong>
+                  </div>
+
+                  <div className="settings-placeholder">
+                    <span>Format</span>
+                    <strong>
+                      {selectedProfile ? selectedProfile.format : "—"}
+                    </strong>
+                  </div>
+
+                  <div className="settings-placeholder">
+                    <span>Quality</span>
+                    <strong>
+                      {selectedProfile ? `${selectedProfile.quality}%` : "—"}
+                    </strong>
+                  </div>
+                </div>
+
+                <button
+                  className="primary-button preparation-button"
+                  type="button"
+                  disabled={!selectedImage || !selectedProfile}
+                >
+                  Prepare Image
+                </button>
+              </div>
+            </div>
           </section>
         )}
       </main>

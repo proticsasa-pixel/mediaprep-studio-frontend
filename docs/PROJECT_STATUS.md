@@ -144,3 +144,22 @@ When continuing this project in a new conversation:
 6. Do not repeat completed work or change agreed architecture without discussion.
 
 The user is a beginner in programming and prefers precise, step-by-step implementation instructions. During the current deadline period, prioritize complete working solutions over extended programming lessons.
+
+## Latest Progress – Image Preparation
+
+### Completed
+- Image upload with file type and size validation.
+- Image preview immediately after upload, without requiring profile selection.
+- Image profile selection.
+- Crop and Fit preview modes.
+- Interactive image positioning and zoom controls.
+- Reset crop position and zoom.
+- Crop aspect ratio based on selected profile dimensions.
+- Installed and integrated react-easy-crop.
+
+### Next Steps
+- Implement actual image cropping and resizing.
+- Generate output in selected dimensions and format.
+- Apply image quality settings.
+- Add image download functionality.
+- Add low-resolution warning before upscaling.
