@@ -105,6 +105,20 @@ function App() {
     setIsCreatingProfile(true);
   };
 
+  const handleCancelProfileForm = () => {
+    setProfileForm({
+      name: "",
+      description: "",
+      width: "",
+      height: "",
+      format: "JPG",
+      quality: 85,
+    });
+
+    setEditingProfileId(null);
+    setIsCreatingProfile(false);
+  };
+
   const handleDeleteProfile = (profileId) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this profile?",
@@ -500,7 +514,11 @@ function App() {
                   <div>
                     <div className="welcome-section">
                       <div>
-                        <h1>New Image Profile</h1>
+                        <h1>
+                          {editingProfileId !== null
+                            ? "Edit Image Profile"
+                            : "New Image Profile"}
+                        </h1>
                         <p>Create a new profile for {selectedProfileGroup}.</p>
                         <div className="profile-form">
                           <div className="form-group">
@@ -601,7 +619,7 @@ function App() {
                             <button
                               className="secondary-button"
                               type="button"
-                              onClick={() => setIsCreatingProfile(false)}
+                              onClick={handleCancelProfileForm}
                             >
                               Cancel
                             </button>
@@ -612,7 +630,7 @@ function App() {
 
                     <button
                       className="secondary-button"
-                      onClick={() => setIsCreatingProfile(false)}
+                      onClick={handleCancelProfileForm}
                     >
                       ← Back to Profiles
                     </button>
