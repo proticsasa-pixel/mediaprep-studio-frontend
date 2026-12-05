@@ -163,3 +163,23 @@ The user is a beginner in programming and prefers precise, step-by-step implemen
 - Apply image quality settings.
 - Add image download functionality.
 - Add low-resolution warning before upscaling.
+
+## Latest Progress – Image Processing and Export
+
+### Completed
+- Actual image processing using HTML Canvas.
+- Crop mode with selected profile dimensions.
+- Fit mode with blurred background derived from the original image.
+- Original image remains sharp and proportional in Fit mode.
+- Export to JPG, PNG and WebP.
+- Profile quality setting applied to supported formats.
+- Prepared image preview.
+- Download of processed images.
+- Remove action clears original and prepared images.
+- Selecting a new image clears the previous prepared result.
+- Prepared image preview constrained to available workspace width.
+
+### Next Steps
+- Low-resolution warning before upscaling.
+- Improve image processing validation and error handling.
+- Continue with Projects functionality.

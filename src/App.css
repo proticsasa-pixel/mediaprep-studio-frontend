@@ -1076,3 +1076,27 @@
     flex-wrap: wrap;
   }
 }
+
+/* PREPARED IMAGE RESULT */
+
+.prepared-result {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.prepared-result-preview {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 420px;
+  height: auto;
+  object-fit: contain;
+  margin: 16px auto;
+}
+
+.prepared-result-info {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

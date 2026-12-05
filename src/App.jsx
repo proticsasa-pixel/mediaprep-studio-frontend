@@ -36,6 +36,9 @@ function App() {
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
+  const [preparedImage, setPreparedImage] = useState(null);
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [preparationError, setPreparationError] = useState("");
 
   const handleImageSelect = (event) => {
     const file = event.target.files[0];
@@ -43,6 +46,20 @@ function App() {
     if (!file) {
       return;
     }
+
+    if (selectedImage?.url) {
+      URL.revokeObjectURL(selectedImage.url);
+    }
+
+    if (preparedImage?.url) {
+      URL.revokeObjectURL(preparedImage.url);
+    }
+
+    setPreparedImage(null);
+    setPreparationError("");
+    setCroppedAreaPixels(null);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
 
     if (!file.type.startsWith("image/")) {
       alert("Please select a valid image file.");
@@ -74,10 +91,173 @@ function App() {
       URL.revokeObjectURL(selectedImage.url);
     }
 
+    if (preparedImage?.url) {
+      URL.revokeObjectURL(preparedImage.url);
+    }
+
     setSelectedImage(null);
+    setPreparedImage(null);
+    setPreparationError("");
+    setCroppedAreaPixels(null);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  };
+
+  const handlePrepareImage = async () => {
+    if (!selectedImage || !selectedProfile) {
+      return;
+    }
+
+    if (cropMode === "crop" && !croppedAreaPixels) {
+      setPreparationError(
+        "Please adjust the crop area before preparing the image.",
+      );
+      return;
+    }
+
+    setIsPreparing(true);
+    setPreparationError("");
+
+    try {
+      const imageElement = new window.Image();
+      imageElement.src = selectedImage.url;
+
+      await new Promise((resolve, reject) => {
+        imageElement.onload = resolve;
+        imageElement.onerror = reject;
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = selectedProfile.width;
+      canvas.height = selectedProfile.height;
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Could not create image processing context.");
+      }
+
+      const mimeTypes = {
+        JPG: "image/jpeg",
+        PNG: "image/png",
+        WebP: "image/webp",
+      };
+
+      const mimeType = mimeTypes[selectedProfile.format] || "image/jpeg";
+      const quality = selectedProfile.quality / 100;
+
+      if (mimeType === "image/jpeg") {
+        context.fillStyle = "#FFFFFF";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      if (cropMode === "crop") {
+        const { x, y, width, height } = croppedAreaPixels;
+
+        context.drawImage(
+          imageElement,
+          x,
+          y,
+          width,
+          height,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+      } else {
+        // BLUR BACKGROUND
+
+        const backgroundScale = Math.max(
+          canvas.width / imageElement.naturalWidth,
+          canvas.height / imageElement.naturalHeight,
+        );
+
+        const backgroundWidth = imageElement.naturalWidth * backgroundScale;
+        const backgroundHeight = imageElement.naturalHeight * backgroundScale;
+
+        const backgroundX = (canvas.width - backgroundWidth) / 2;
+        const backgroundY = (canvas.height - backgroundHeight) / 2;
+
+        context.save();
+
+        context.filter = "blur(25px)";
+        context.drawImage(
+          imageElement,
+          backgroundX - 30,
+          backgroundY - 30,
+          backgroundWidth + 60,
+          backgroundHeight + 60,
+        );
+
+        context.restore();
+
+        // ORIGINAL IMAGE IN THE CENTER
+
+        const foregroundScale = Math.min(
+          canvas.width / imageElement.naturalWidth,
+          canvas.height / imageElement.naturalHeight,
+        );
+
+        const foregroundWidth = imageElement.naturalWidth * foregroundScale;
+        const foregroundHeight = imageElement.naturalHeight * foregroundScale;
+
+        const foregroundX = (canvas.width - foregroundWidth) / 2;
+        const foregroundY = (canvas.height - foregroundHeight) / 2;
+
+        context.drawImage(
+          imageElement,
+          foregroundX,
+          foregroundY,
+          foregroundWidth,
+          foregroundHeight,
+        );
+      }
+
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (result) => {
+            if (result) {
+              resolve(result);
+            } else {
+              reject(new Error("Image could not be generated."));
+            }
+          },
+          mimeType,
+          mimeType === "image/png" ? undefined : quality,
+        );
+      });
+
+      if (preparedImage?.url) {
+        URL.revokeObjectURL(preparedImage.url);
+      }
+
+      const extension =
+        blob.type === "image/jpeg"
+          ? "jpg"
+          : blob.type === "image/webp"
+            ? "webp"
+            : "png";
+
+      const originalName = selectedImage.name.replace(/\.[^/.]+$/, "");
+
+      setPreparedImage({
+        url: URL.createObjectURL(blob),
+        name: `${originalName}-${selectedProfile.width}x${selectedProfile.height}.${extension}`,
+        size: blob.size,
+        type: blob.type,
+        width: selectedProfile.width,
+        height: selectedProfile.height,
+      });
+    } catch (error) {
+      console.error("Image preparation failed:", error);
+      setPreparationError("Something went wrong while preparing the image.");
+    } finally {
+      setIsPreparing(false);
     }
   };
 
@@ -1029,12 +1209,52 @@ function App() {
                 </div>
 
                 <button
-                  className="primary-button preparation-button"
-                  type="button"
-                  disabled={!selectedImage || !selectedProfile}
+                  className="primary-button"
+                  onClick={handlePrepareImage}
+                  disabled={!selectedImage || !selectedProfile || isPreparing}
                 >
-                  Prepare Image
+                  {isPreparing ? "Preparing..." : "Prepare Image"}
                 </button>
+                {preparationError && (
+                  <p className="preparation-error">{preparationError}</p>
+                )}
+
+                {preparedImage && (
+                  <div className="prepared-result">
+                    <h3>Prepared Image</h3>
+
+                    <img
+                      src={preparedImage.url}
+                      alt={`Prepared image: ${preparedImage.name}`}
+                      className="prepared-result-preview"
+                    />
+
+                    <div className="prepared-result-info">
+                      <p>
+                        <strong>File:</strong> {preparedImage.name}
+                      </p>
+                      <p>
+                        <strong>Dimensions:</strong> {preparedImage.width} ×{" "}
+                        {preparedImage.height} px
+                      </p>
+                      <p>
+                        <strong>Size:</strong>{" "}
+                        {(preparedImage.size / 1024).toFixed(1)} KB
+                      </p>
+                      <p>
+                        <strong>Format:</strong> {preparedImage.type}
+                      </p>
+                    </div>
+
+                    <a
+                      href={preparedImage.url}
+                      download={preparedImage.name}
+                      className="primary-button"
+                    >
+                      Download Image
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
           </section>
