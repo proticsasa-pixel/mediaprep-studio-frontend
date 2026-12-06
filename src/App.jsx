@@ -13,6 +13,18 @@ import {
 
 function App() {
   const [activePage, setActivePage] = useState("dashboard");
+  const [authNotice, setAuthNotice] = useState("");
+  const openAccountPage = page => { setAuthNotice(""); setActivePage(page); };
+  const submitAccountForm = event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (activePage === "register" && data.get("password") !== data.get("confirmPassword")) {
+      setAuthNotice("Passwords do not match.");
+      return;
+    }
+    event.currentTarget.reset();
+    setAuthNotice("Account services are not connected yet. No credentials have been submitted or saved.");
+  };
   const [selectedProfileGroup, setSelectedProfileGroup] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
   const [groups, setGroups] = useState([
@@ -524,21 +536,21 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <a href="#" className="nav-link">
+          <a href="#" className={`nav-link ${activePage === "settings" ? "active" : ""}`} onClick={event => {event.preventDefault(); openAccountPage("settings");}}>
             <Settings size={19} strokeWidth={1.8} />
             <span>Settings</span>
           </a>
 
           <div className="sidebar-divider"></div>
 
-          <div className="sidebar-user">
-            <div className="sidebar-avatar">SP</div>
+          <a href="#" className="sidebar-user" style={{textDecoration:"none",color:"inherit"}} onClick={event => {event.preventDefault(); openAccountPage("account");}}>
+            <div className="sidebar-avatar">G</div>
 
             <div className="sidebar-user-info">
               <strong>My Account</strong>
-              <small>Workspace owner</small>
+              <small>Guest workspace</small>
             </div>
-          </div>
+          </a>
 
           <div className="sidebar-version">MediaPrep Studio · Version 1.0</div>
         </div>
@@ -548,14 +560,45 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div>
-            <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation"})[activePage]}</span>
+            <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation", account: "My Account", settings: "Settings", login: "Login", register: "Register"})[activePage]}</span>
           </div>
 
-          <div className="user-profile">
+          <a href="#" className="user-profile" style={{textDecoration:"none",color:"inherit"}} onClick={event => {event.preventDefault(); openAccountPage("account");}}>
             <span>My Account</span>
-            <div className="avatar">SP</div>
-          </div>
+            <div className="avatar">G</div>
+          </a>
         </header>
+
+        {(["account", "settings", "login", "register"].includes(activePage)) && (
+          <section className="dashboard">
+            <div className="welcome-section">
+              <div><h1>{{account:"My Account",settings:"Settings",login:"Login",register:"Create Account"}[activePage]}</h1>
+              <p>Manage your MediaPrep Studio account.</p></div>
+            </div>
+            <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
+              <p style={{margin:0,color:"#64748B"}}>Guest mode — account services will be available after the backend is connected. Your current workspace is temporary.</p>
+              {(activePage === "account" || activePage === "settings") ? <>
+                <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
+                <p style={{margin:0}}>Not signed in</p>
+                <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                  <button className="primary-button" onClick={()=>openAccountPage("login")}>Login</button>
+                  <button className="secondary-button" onClick={()=>openAccountPage("register")}>Register</button>
+                  <button className="secondary-button" disabled title="Sign in is required">Logout</button>
+                </div>
+                {activePage === "settings" && <p style={{margin:0}}>Account preferences and password changes require a connected account.</p>}
+              </> : <form className="profile-form" style={{marginTop:0}} key={activePage} onSubmit={submitAccountForm}>
+                {activePage === "register" && <div className="form-group"><label htmlFor="account-name">Full name</label><input id="account-name" name="name" autoComplete="name" required maxLength={120}/></div>}
+                <div className="form-group"><label htmlFor="account-email">Email</label><input id="account-email" name="email" type="email" autoComplete="email" required/></div>
+                <div className="form-group"><label htmlFor="account-password">Password</label><input id="account-password" name="password" type="password" autoComplete={activePage === "register" ? "new-password" : "current-password"} required minLength={activePage === "register" ? 8 : undefined}/></div>
+                {activePage === "register" && <div className="form-group"><label htmlFor="account-confirm">Confirm password</label><input id="account-confirm" name="confirmPassword" type="password" autoComplete="new-password" required minLength={8}/></div>}
+                <button className="primary-button" type="submit">{activePage === "login" ? "Login" : "Register"}</button>
+                {authNotice && <p role="status" style={{margin:0,color:"#173B56"}}>{authNotice}</p>}
+                <button className="secondary-button" type="button" onClick={()=>openAccountPage(activePage === "login" ? "register" : "login")}>{activePage === "login" ? "Create an account" : "Already have an account? Login"}</button>
+                <button className="secondary-button" type="button" onClick={()=>openAccountPage("account")}>Back to My Account</button>
+              </form>}
+            </div>
+          </section>
+        )}
 
         {activePage === "dashboard" && (
           <section className="dashboard">
