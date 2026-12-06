@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { useState, useRef } from "react";
 import Cropper from "react-easy-crop";
 import "react-easy-crop/react-easy-crop.css";
@@ -10,6 +11,118 @@ import {
   Image,
   Settings,
 } from "lucide-react";
+
+async function renderImage(imageElement, profile, mode, area) {
+      const canvas = document.createElement("canvas");
+      canvas.width = profile.width;
+      canvas.height = profile.height;
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Could not create image processing context.");
+      }
+
+      const mimeTypes = {
+        JPG: "image/jpeg",
+        PNG: "image/png",
+        WebP: "image/webp",
+      };
+
+      const mimeType = mimeTypes[profile.format] || "image/jpeg";
+      const quality = profile.quality / 100;
+
+      if (mimeType === "image/jpeg") {
+        context.fillStyle = "#FFFFFF";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      if (mode === "crop") {
+        const { x, y, width, height } = area;
+
+        context.drawImage(
+          imageElement,
+          x,
+          y,
+          width,
+          height,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+      } else {
+        // BLUR BACKGROUND
+
+        const backgroundScale = Math.max(
+          canvas.width / imageElement.naturalWidth,
+          canvas.height / imageElement.naturalHeight,
+        );
+
+        const backgroundWidth = imageElement.naturalWidth * backgroundScale;
+        const backgroundHeight = imageElement.naturalHeight * backgroundScale;
+
+        const backgroundX = (canvas.width - backgroundWidth) / 2;
+        const backgroundY = (canvas.height - backgroundHeight) / 2;
+
+        context.save();
+
+        context.filter = "blur(25px)";
+        context.drawImage(
+          imageElement,
+          backgroundX - 30,
+          backgroundY - 30,
+          backgroundWidth + 60,
+          backgroundHeight + 60,
+        );
+
+        context.restore();
+
+        // ORIGINAL IMAGE IN THE CENTER
+
+        const foregroundScale = Math.min(
+          canvas.width / imageElement.naturalWidth,
+          canvas.height / imageElement.naturalHeight,
+        );
+
+        const foregroundWidth = imageElement.naturalWidth * foregroundScale;
+        const foregroundHeight = imageElement.naturalHeight * foregroundScale;
+
+        const foregroundX = (canvas.width - foregroundWidth) / 2;
+        const foregroundY = (canvas.height - foregroundHeight) / 2;
+
+        context.drawImage(
+          imageElement,
+          foregroundX,
+          foregroundY,
+          foregroundWidth,
+          foregroundHeight,
+        );
+      }
+
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (result) => {
+            if (result) {
+              resolve(result);
+            } else {
+              reject(new Error("Image could not be generated."));
+            }
+          },
+          mimeType,
+          mimeType === "image/png" ? undefined : quality,
+        );
+      });
+
+      if (blob.type !== mimeType) throw new Error("Unsupported export format.");
+  return blob;
+}
+
+async function loadImage(url) {
+  const image = new window.Image();
+  await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+  return image;
+}
 
 function App() {
   const [activePage, setActivePage] = useState("dashboard");
@@ -70,6 +183,124 @@ function App() {
   const [projectForm, setProjectForm] = useState(null);
   const [sourceAsset, setSourceAsset] = useState(null);
   const currentProject = projects.find(p => p.id === projectId);
+  const [batchSelection, setBatchSelection] = useState({});
+  const [batch, setBatch] = useState(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const batchStop = useRef(false);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipError, setZipError] = useState('');
+  const [batchEdit, setBatchEdit] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
+  const editArea = useRef(null);
+  const editProfile = profiles.find(p => p.id === Number(batch?.profileId));
+  const editAsset = currentProject?.assets.find(a => a.id === batchEdit?.assetId);
+  const openBatchEdit = r => {
+    editArea.current = null;
+    setEditError('');
+    setBatchEdit({assetId:r.assetId, mode:r.mode || batch.mode, crop:r.crop || {x:0,y:0}, zoom:r.zoom || 1});
+  };
+  const applyBatchEdit = async () => {
+    if (!editAsset || !editProfile || editBusy || (batchEdit.mode === 'crop' && !editArea.current)) return;
+    setEditBusy(true);
+    setEditError('');
+    try {
+      const image = await loadImage(editAsset.url);
+      const area = editArea.current;
+      const scale = batchEdit.mode === 'crop' ? Math.max(editProfile.width/area.width, editProfile.height/area.height) : Math.min(editProfile.width/image.naturalWidth, editProfile.height/image.naturalHeight);
+      if (scale > 1.001 && !window.confirm('This image area requires upscaling. Continue?')) return;
+      const blob = await renderImage(image, editProfile, batchEdit.mode, area);
+      const old = batch.results.find(r => r.assetId === editAsset.id);
+      const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[editProfile.format];
+      const result = {assetId:editAsset.id, name:`${editAsset.name.replace(/\.[^/.]+$/, '')}-${editProfile.width}x${editProfile.height}.${ext}`, status:'Processed', blob, url:URL.createObjectURL(blob), size:blob.size, type:blob.type, width:editProfile.width, height:editProfile.height, mode:batchEdit.mode, crop:batchEdit.crop, zoom:batchEdit.zoom, adjusted:true};
+      if (old?.url) URL.revokeObjectURL(old.url);
+      setBatch(prev => ({...prev,results:prev.results.map(r => r.assetId === result.assetId ? result : r)}));
+      setBatchEdit(null);
+    } catch {
+      setEditError('Could not prepare this image. Please try again.');
+    } finally { setEditBusy(false); }
+  };
+  const selectedAssets = currentProject?.assets.filter(a => (batchSelection[currentProject.id] || []).includes(a.id)) || [];
+  const selectAssets = ids => setBatchSelection(prev => ({...prev, [projectId]: ids}));
+  const closeBatch = () => {
+    if (batchBusy || zipBusy) return;
+    if (!batch?.saved && batch?.results.some(r => r.blob) && !window.confirm("Discard unsaved batch results?")) return;
+    setZipError('');
+    batch?.results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
+    setBatch(null);
+  };
+  const saveBatch = () => {
+    if (!currentProject || batch.saved || zipBusy) return;
+    const versions = new Map(batch.results.filter(r => r.blob).map(r => [r.assetId, {...r, id:crypto.randomUUID(), url:URL.createObjectURL(r.blob)}]));
+    setProjects(prev => prev.map(p => p.id === currentProject.id ? {...p, assets:p.assets.map(a => versions.has(a.id) ? {...a, versions:[...a.versions, versions.get(a.id)]} : a)} : p));
+    setBatch(prev => ({...prev, saved:true}));
+  };
+  const downloadBatch = async () => {
+    if (zipBusy) return;
+    setZipBusy(true); setZipError('');
+    try {
+      const zip = new JSZip();
+      const used = new Set();
+      for (const r of batch.results.filter(r => r.blob)) {
+        const base = r.name.replace(/[\\/]/g, '_');
+        let name = base, n = 2;
+        while (used.has(name.toLowerCase())) name = base.replace(/(\.[^.]+)$/, `-${n++}$1`);
+        used.add(name.toLowerCase());
+        zip.file(name, r.blob);
+      }
+      const blob = await zip.generateAsync({type:'blob', compression:'STORE'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = 'MediaPrep-batch.zip';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { setZipError('Could not create ZIP. Please try again.'); }
+    finally { setZipBusy(false); }
+  };
+  const backToProject = () => {
+    if (!sourceAsset || isPreparing) return;
+    if (!window.confirm('Return to the project? Unsaved image adjustments will be discarded.')) return;
+    const pid = sourceAsset.projectId;
+    handleRemoveImage();
+    setProjectId(pid); setProjectForm(null); setActivePage('projects');
+  };
+  const runBatch = async () => {
+    const profile = profiles.find(p => p.id === Number(batch.profileId));
+    if (!profile || batchBusy) return;
+    const assets = currentProject.assets.filter(a => batch.ids.includes(a.id));
+    batchStop.current = false;
+    setBatchBusy(true);
+    setBatch(prev => ({...prev, phase:'running', results:[], total:assets.length}));
+    try {
+      for (const asset of assets) {
+        if (batchStop.current) break;
+        let result;
+        try {
+          const image = await loadImage(asset.url);
+          const w = image.naturalWidth, h = image.naturalHeight;
+          const scale = Math.max(profile.width/w, profile.height/h);
+          const cw = profile.width/scale, ch = profile.height/scale;
+          const area = {x:(w-cw)/2,y:(h-ch)/2,width:cw,height:ch};
+          const upscale = batch.mode === 'crop' ? scale : Math.min(profile.width/w,profile.height/h);
+          if (upscale > 1.001 && batch.lowres === 'skip') {
+            result = {assetId:asset.id,name:asset.name,status:'Skipped',reason:'Low resolution'};
+          } else {
+            const blob = await renderImage(image, profile, batch.mode, area);
+            const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[profile.format];
+            result = {assetId:asset.id,name:`${asset.name.replace(/\.[^/.]+$/, '')}-${profile.width}x${profile.height}.${ext}`,status:'Processed',blob,url:URL.createObjectURL(blob),size:blob.size,type:blob.type,width:profile.width,height:profile.height};
+          }
+        } catch {
+          result = {assetId:asset.id,name:asset.name,status:'Failed',reason:'Image could not be processed'};
+        }
+        setBatch(prev => ({...prev,results:[...prev.results,result]}));
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } finally {
+      setBatchBusy(false);
+      setBatch(prev => ({...prev,phase:'review',stopped:batchStop.current}));
+    }
+  };
+
   const allAssets = projects.flatMap(p => p.assets);
   const allVersions = allAssets.flatMap(a => a.versions);
   const storage = [...allAssets, ...allVersions].reduce((sum, a) => sum + a.size, 0);
@@ -109,7 +340,7 @@ function App() {
     if (!projects.some(p => p.id === pid && p.assets.some(a => a.id === aid))) return;
     const version = {...preparedImage, id:crypto.randomUUID(), url:URL.createObjectURL(preparedImage.blob)};
     setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
-    setProjectId(pid); setActivePage('projects');
+    handleRemoveImage(); setProjectId(pid); setActivePage('projects');
   };
   const projectCards = items => <div className="projects-grid">{items.map(p => <article className="project-card" key={p.id}>
     <div className="project-image" style={{display:'grid',placeItems:'center',background:'#E5F1EF'}}>{p.assets[0] ? <img src={p.assets[0].url} alt={p.assets[0].name}/> : <FolderOpen size={48} color="#2A8C82"/>}</div>
@@ -191,108 +422,7 @@ function App() {
         ? Math.max(selectedProfile.width / croppedAreaPixels.width, selectedProfile.height / croppedAreaPixels.height)
         : Math.min(selectedProfile.width / imageElement.naturalWidth, selectedProfile.height / imageElement.naturalHeight);
       if (upscale > 1.001 && !window.confirm('The selected image area is smaller than the target dimensions. Enlarging may reduce image quality. Continue?')) return;
-      const canvas = document.createElement("canvas");
-      canvas.width = selectedProfile.width;
-      canvas.height = selectedProfile.height;
-
-      const context = canvas.getContext("2d");
-
-      if (!context) {
-        throw new Error("Could not create image processing context.");
-      }
-
-      const mimeTypes = {
-        JPG: "image/jpeg",
-        PNG: "image/png",
-        WebP: "image/webp",
-      };
-
-      const mimeType = mimeTypes[selectedProfile.format] || "image/jpeg";
-      const quality = selectedProfile.quality / 100;
-
-      if (mimeType === "image/jpeg") {
-        context.fillStyle = "#FFFFFF";
-        context.fillRect(0, 0, canvas.width, canvas.height);
-      }
-
-      if (cropMode === "crop") {
-        const { x, y, width, height } = croppedAreaPixels;
-
-        context.drawImage(
-          imageElement,
-          x,
-          y,
-          width,
-          height,
-          0,
-          0,
-          canvas.width,
-          canvas.height,
-        );
-      } else {
-        // BLUR BACKGROUND
-
-        const backgroundScale = Math.max(
-          canvas.width / imageElement.naturalWidth,
-          canvas.height / imageElement.naturalHeight,
-        );
-
-        const backgroundWidth = imageElement.naturalWidth * backgroundScale;
-        const backgroundHeight = imageElement.naturalHeight * backgroundScale;
-
-        const backgroundX = (canvas.width - backgroundWidth) / 2;
-        const backgroundY = (canvas.height - backgroundHeight) / 2;
-
-        context.save();
-
-        context.filter = "blur(25px)";
-        context.drawImage(
-          imageElement,
-          backgroundX - 30,
-          backgroundY - 30,
-          backgroundWidth + 60,
-          backgroundHeight + 60,
-        );
-
-        context.restore();
-
-        // ORIGINAL IMAGE IN THE CENTER
-
-        const foregroundScale = Math.min(
-          canvas.width / imageElement.naturalWidth,
-          canvas.height / imageElement.naturalHeight,
-        );
-
-        const foregroundWidth = imageElement.naturalWidth * foregroundScale;
-        const foregroundHeight = imageElement.naturalHeight * foregroundScale;
-
-        const foregroundX = (canvas.width - foregroundWidth) / 2;
-        const foregroundY = (canvas.height - foregroundHeight) / 2;
-
-        context.drawImage(
-          imageElement,
-          foregroundX,
-          foregroundY,
-          foregroundWidth,
-          foregroundHeight,
-        );
-      }
-
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          (result) => {
-            if (result) {
-              resolve(result);
-            } else {
-              reject(new Error("Image could not be generated."));
-            }
-          },
-          mimeType,
-          mimeType === "image/png" ? undefined : quality,
-        );
-      });
-
-      if (blob.type !== mimeType) throw new Error("Unsupported export format.");
+      const blob = await renderImage(imageElement, selectedProfile, cropMode, croppedAreaPixels);
       if (preparedImage?.url) {
         URL.revokeObjectURL(preparedImage.url);
       }
@@ -659,7 +789,12 @@ function App() {
           <div className="section-heading"><button className="secondary-button" onClick={()=>setProjectId(null)}>Back to Projects</button><span>{currentProject.assets.length} images</span></div>
           <div className="preparation-panel" style={{marginBottom:24}}><h3>Add Images</h3><p>Upload original JPG, PNG or WebP images.</p><input type="file" aria-label="Add project images" multiple accept="image/jpeg,image/png,image/webp" onChange={addProjectImages}/></div>
           {!currentProject.assets.length && <div className="empty-state"><h3>No images yet</h3><p>Add images to start preparing them.</p></div>}
-          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><div className="project-image"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this image and its processed versions?'))return;releaseAsset(a);if(sourceAsset?.assetId===a.id)setSourceAsset(null);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.filter(x=>x.id!==a.id)}:p));}}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} style={{width:'100%',maxHeight:160,objectFit:'contain'}}/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
+          {currentProject.assets.length > 0 && <div className="batch-toolbar">
+            <div className="batch-selection-actions"><button className="secondary-button" disabled={selectedAssets.length === currentProject.assets.length} onClick={()=>selectAssets(currentProject.assets.map(a=>a.id))}>Select All</button><button className="secondary-button" disabled={!selectedAssets.length} onClick={()=>selectAssets([])}>Deselect All</button></div>
+            <span>{selectedAssets.length} selected</span>
+            <button className="primary-button" disabled={!selectedAssets.length || !profiles.length} onClick={()=>setBatch({ids:selectedAssets.map(a=>a.id),profileId:String(profiles[0].id),mode:'fit',lowres:'skip',phase:'setup',results:[]})}>Batch Process</button>
+          </div>}
+          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this image and its processed versions?'))return;releaseAsset(a);if(sourceAsset?.assetId===a.id)setSourceAsset(null);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.filter(x=>x.id!==a.id)}:p));}}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} style={{width:'100%',maxHeight:160,objectFit:'contain'}}/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
           </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? projectCards(projects) : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
         </section>}
         {activePage === "profiles" && (
@@ -933,6 +1068,7 @@ function App() {
 
         {activePage === "image-preparation" && (
           <section className="dashboard">
+            {sourceAsset && <button className="secondary-button back-project" disabled={isPreparing} onClick={backToProject}>← Back to Project</button>}
             <div className="welcome-section">
               <div>
                 <h1>Image Preparation</h1>
@@ -1207,7 +1343,29 @@ function App() {
             </div>
           </section>
         )}
-      </main>
+              {batch && <div className="batch-overlay"><section className="batch-dialog preparation-panel" role="dialog" aria-modal="true" aria-labelledby="batch-title">
+          <h3 id="batch-title">Batch Image Preparation</h3>
+          {batchEdit && editAsset && editProfile ? <div className="batch-editor">
+            <h4>{editAsset.name}</h4><p>{editProfile.name} · {editProfile.width} × {editProfile.height} px</p>
+            <div className="crop-mode-buttons">{['crop','fit'].map(mode => <button key={mode} disabled={editBusy} className={batchEdit.mode===mode?'active':''} onClick={()=>{editArea.current=null;setBatchEdit(prev=>({...prev,mode,crop:{x:0,y:0},zoom:1}));}}>{mode==='crop'?'Crop':'Fit'}</button>)}</div>
+            <div className="cropper-container">{batchEdit.mode==='crop' ? <Cropper image={editAsset.url} crop={batchEdit.crop} zoom={batchEdit.zoom} aspect={editProfile.width/editProfile.height} onCropChange={crop=>setBatchEdit(prev=>prev?{...prev,crop}:prev)} onZoomChange={zoom=>setBatchEdit(prev=>prev?{...prev,zoom}:prev)} onCropComplete={(_,area)=>{editArea.current=area;}}/> : <img className="fit-preview" src={editAsset.url} alt={editAsset.name}/>}</div>
+            {batchEdit.mode==='crop' && <div className="zoom-control"><label htmlFor="batch-zoom">Zoom</label><input id="batch-zoom" type="range" min="1" max="3" step="0.01" disabled={editBusy} value={batchEdit.zoom} onChange={e=>setBatchEdit(prev=>({...prev,zoom:Number(e.target.value)}))}/></div>}
+            {editError && <p role="alert">{editError}</p>}
+            <div className="form-actions"><button className="primary-button" disabled={editBusy} onClick={applyBatchEdit}>{editBusy?'Preparing…':'Apply Adjustment'}</button><button className="secondary-button" disabled={editBusy} onClick={()=>{if(window.confirm("Discard unapplied adjustments?")) setBatchEdit(null);}}>← Back to Batch Review</button></div>
+          </div> : batch.phase === 'setup' ? <div className="profile-form">
+            <p>{batch.ids.length} images selected</p>
+            <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {p.height}</option>)}</select></div>
+            <div className="form-group"><label htmlFor="batch-mode">Processing Mode</label><select id="batch-mode" value={batch.mode} onChange={e=>setBatch({...batch,mode:e.target.value})}><option value="fit">Fit — preserve entire image</option><option value="crop">Crop — automatic center crop</option></select></div>
+            <div className="form-group"><label htmlFor="batch-lowres">Low-resolution images</label><select id="batch-lowres" value={batch.lowres} onChange={e=>setBatch({...batch,lowres:e.target.value})}><option value="skip">Skip and report</option><option value="allow">Allow upscaling</option></select></div>
+            <div className="form-actions"><button className="primary-button" onClick={runBatch}>Process Selected Images</button><button className="secondary-button" onClick={closeBatch}>Cancel</button></div>
+          </div> : <>
+            <p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
+            <progress max={batch.total || 1} value={batch.results.length}/>
+            <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p>
+            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : "Temporary preview. Results are not saved to the project yet."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.assetId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{r.name}</h3><p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}</p><button className="secondary-button" disabled={batch.saved || zipBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={batch.saved || zipBusy || !batch.results.some(r=>r.blob)} onClick={saveBatch}>{batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={zipBusy} onClick={closeBatch}>← Back to Project</button></div></>}
+          </>}
+        </section></div>}
+</main>
     </div>
   );
 }
