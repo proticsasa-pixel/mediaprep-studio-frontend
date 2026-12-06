@@ -53,6 +53,57 @@ function App() {
   const [isPreparing, setIsPreparing] = useState(false);
   const [preparationError, setPreparationError] = useState("");
 
+  const [projects, setProjects] = useState([]);
+  const [projectId, setProjectId] = useState(null);
+  const [projectForm, setProjectForm] = useState(null);
+  const [sourceAsset, setSourceAsset] = useState(null);
+  const currentProject = projects.find(p => p.id === projectId);
+  const allAssets = projects.flatMap(p => p.assets);
+  const allVersions = allAssets.flatMap(a => a.versions);
+  const storage = [...allAssets, ...allVersions].reduce((sum, a) => sum + a.size, 0);
+  const newProject = () => { setActivePage("projects"); setProjectId(null); setProjectForm({ id: null, name: "", description: "" }); };
+  const saveProject = (event) => {
+    event.preventDefault();
+    const name = projectForm.name.trim();
+    if (!name) return;
+    const id = projectForm.id || crypto.randomUUID();
+    setProjects(prev => projectForm.id ? prev.map(p => p.id === id ? {...p, name, description: projectForm.description.trim()} : p) : [{id, name, description: projectForm.description.trim(), assets: []}, ...prev]);
+    setProjectForm(null); setProjectId(id);
+  };
+  const releaseAsset = a => { URL.revokeObjectURL(a.url); a.versions.forEach(v => URL.revokeObjectURL(v.url)); };
+  const deleteProject = p => {
+    if (!window.confirm(`Delete ${p.name} and all its images?`)) return;
+    p.assets.forEach(releaseAsset);
+    setProjects(prev => prev.filter(x => x.id !== p.id));
+    if (sourceAsset?.projectId === p.id) setSourceAsset(null);
+    setProjectId(null); setProjectForm(null);
+  };
+  const addProjectImages = event => {
+    const files = Array.from(event.target.files);
+    const valid = files.filter(f => ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size <= 20*1024*1024);
+    if (valid.length !== files.length) alert('Some files were skipped. Use JPG, PNG or WebP up to 20 MB.');
+    const assets = valid.map(file => ({id: crypto.randomUUID(), file, name:file.name, size:file.size, type:file.type, url:URL.createObjectURL(file), versions:[]}));
+    setProjects(prev => prev.map(p => p.id === projectId ? {...p, assets:[...p.assets,...assets]} : p));
+    event.target.value = '';
+  };
+  const prepareAsset = (p, a) => {
+    if (isPreparing) return;
+    handleImageSelect({target:{files:[a.file],value:''}});
+    setSourceAsset({projectId:p.id, assetId:a.id}); setActivePage('image-preparation');
+  };
+  const saveVersion = () => {
+    if (!preparedImage?.blob || !sourceAsset) return;
+    const {projectId:pid, assetId:aid} = sourceAsset;
+    if (!projects.some(p => p.id === pid && p.assets.some(a => a.id === aid))) return;
+    const version = {...preparedImage, id:crypto.randomUUID(), url:URL.createObjectURL(preparedImage.blob)};
+    setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
+    setProjectId(pid); setActivePage('projects');
+  };
+  const projectCards = items => <div className="projects-grid">{items.map(p => <article className="project-card" key={p.id}>
+    <div className="project-image" style={{display:'grid',placeItems:'center',background:'#E5F1EF'}}>{p.assets[0] ? <img src={p.assets[0].url} alt={p.assets[0].name}/> : <FolderOpen size={48} color="#2A8C82"/>}</div>
+    <div className="project-info"><h3>{p.name}</h3><p>{p.description || 'No description'}</p><div className="project-meta"><span>{p.assets.length} images</span><span>{p.assets.reduce((n,a)=>n+a.versions.length,0)} processed</span></div>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>{setProjectId(p.id);setProjectForm(null);setActivePage('projects');}}>Open Project</button><button className="secondary-button" onClick={()=>{setActivePage('projects');setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}}>Edit</button><button className="secondary-button" onClick={()=>deleteProject(p)}>Delete</button></div></div></article>)}</div>;
+
   const handleImageSelect = (event) => {
     const file = event.target.files[0];
     if (!file || isPreparing) return;
@@ -61,6 +112,7 @@ function App() {
       event.target.value = '';
       return;
     }
+    setSourceAsset(null);
     if (selectedImage?.url) URL.revokeObjectURL(selectedImage.url);
     clearPreparedImage();
     setCroppedAreaPixels(null);
@@ -77,6 +129,8 @@ function App() {
   };
 
   const handleRemoveImage = () => {
+    if (isPreparing) return;
+    setSourceAsset(null);
     if (selectedImage?.url) {
       URL.revokeObjectURL(selectedImage.url);
     }
@@ -241,6 +295,7 @@ function App() {
       const originalName = selectedImage.name.replace(/\.[^/.]+$/, "");
 
       setPreparedImage({
+        blob,
         url: URL.createObjectURL(blob),
         name: `${originalName}-${selectedProfile.width}x${selectedProfile.height}.${extension}`,
         size: blob.size,
@@ -435,6 +490,7 @@ function App() {
             onClick={(event) => {
               event.preventDefault();
               setActivePage("projects");
+              setProjectId(null); setProjectForm(null);
             }}
           >
             <FolderOpen size={19} strokeWidth={1.8} />
@@ -509,35 +565,35 @@ function App() {
                 <p>Prepare, organize and optimize your images.</p>
               </div>
 
-              <button className="primary-button">+ New Project</button>
+              <button className="primary-button" onClick={newProject}>+ New Project</button>
             </div>
 
             <div className="stats-grid">
               <div className="stat-card">
                 <div className="stat-icon">▣</div>
                 <div className="stat-label">Total Projects</div>
-                <div className="stat-value">12</div>
+                <div className="stat-value">{projects.length}</div>
                 <div className="stat-note">Projects created</div>
               </div>
 
               <div className="stat-card">
                 <div className="stat-icon">▧</div>
                 <div className="stat-label">Total Images</div>
-                <div className="stat-value">248</div>
+                <div className="stat-value">{allAssets.length}</div>
                 <div className="stat-note">Images uploaded</div>
               </div>
 
               <div className="stat-card">
                 <div className="stat-icon">✓</div>
                 <div className="stat-label">Processed Images</div>
-                <div className="stat-value">186</div>
+                <div className="stat-value">{allVersions.length}</div>
                 <div className="stat-note">Successfully processed</div>
               </div>
 
               <div className="stat-card">
                 <div className="stat-icon">▤</div>
                 <div className="stat-label">Storage Used</div>
-                <div className="stat-value">1.8 GB</div>
+                <div className="stat-value">{(storage / 1048576).toFixed(1)} MB</div>
                 <div className="stat-note">Total storage</div>
               </div>
             </div>
@@ -549,171 +605,27 @@ function App() {
                   Your latest image preparation projects
                 </p>
               </div>
-              <span>3 projects</span>
+              <span>{projects.length} projects</span>
             </div>
-
-            <div className="projects-grid">
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=700"
-                    alt="Landscape photograph"
-                  />
-                  <span className="project-format">WEBP</span>
-                </div>
-                <div className="project-info">
-                  <h3>Nature Collection</h3>
-                  <p>Landscape photography</p>
-                  <div className="project-meta">
-                    <span>12 images</span>
-                    <span>Edited recently</span>
-                  </div>
-                </div>
-              </article>
-
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=700"
-                    alt="Modern office interior"
-                  />
-                  <span className="project-format">JPG</span>
-                </div>
-                <div className="project-info">
-                  <h3>Office Materials</h3>
-                  <p>Website and presentation images</p>
-                  <div className="project-meta">
-                    <span>8 images</span>
-                    <span>Edited yesterday</span>
-                  </div>
-                </div>
-              </article>
-
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=700"
-                    alt="Fashion clothing collection"
-                  />
-                  <span className="project-format">WEBP</span>
-                </div>
-                <div className="project-info">
-                  <h3>Product Gallery</h3>
-                  <p>Product and catalogue images</p>
-                  <div className="project-meta">
-                    <span>24 images</span>
-                    <span>Edited 2 days ago</span>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            <div className="empty-state">
-              <div className="empty-icon">▧</div>
-              <h3>No projects yet</h3>
-              <p>
-                Create your first project to start preparing and organizing your
-                images.
-              </p>
-              <button className="primary-button">
-                Create your first project
-              </button>
-            </div>
+            {projects.length ? projectCards(projects.slice(0,3)) : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
           </section>
         )}
-
-        {activePage === "projects" && (
-          <section className="dashboard">
-            <div className="welcome-section">
-              <div>
-                <h1>My Projects</h1>
-                <p>Manage and organize your image preparation projects.</p>
-              </div>
-
-              <button className="primary-button">+ New Project</button>
-            </div>
-
-            <div className="section-heading">
-              <div>
-                <h2>All Projects</h2>
-                <p className="section-description">
-                  Your image preparation workspaces
-                </p>
-              </div>
-
-              <span>3 projects</span>
-            </div>
-            <div className="projects-grid">
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=700"
-                    alt="Landscape photograph"
-                  />
-                  <span className="project-format">IZZI</span>
-                </div>
-
-                <div className="project-info">
-                  <h3>Biology – Cell Structure</h3>
-                  <p>Educational textbook materials</p>
-
-                  <div className="project-meta">
-                    <span>12 images</span>
-                    <span>Demo project</span>
-                  </div>
-                </div>
-              </article>
-
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=700"
-                    alt="Modern workspace"
-                  />
-                  <span className="project-format">IZZI</span>
-                </div>
-
-                <div className="project-info">
-                  <h3>English – Grade 7</h3>
-                  <p>Digital textbook materials</p>
-
-                  <div className="project-meta">
-                    <span>8 images</span>
-                    <span>Demo project</span>
-                  </div>
-                </div>
-              </article>
-
-              <article className="project-card">
-                <div className="project-image">
-                  <img
-                    src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=700"
-                    alt="Product and fashion collection"
-                  />
-                  <span className="project-format">IZZI</span>
-                </div>
-
-                <div className="project-info">
-                  <h3>History – Ancient World</h3>
-                  <p>Illustrations and photographs</p>
-
-                  <div className="project-meta">
-                    <span>24 images</span>
-                    <span>Demo project</span>
-                  </div>
-                </div>
-              </article>
-            </div>
-          </section>
-        )}
+        {activePage === "projects" && <section className="dashboard">
+          <div className="welcome-section"><div><h1>{currentProject ? currentProject.name : 'My Projects'}</h1><p>{currentProject ? currentProject.description : 'Manage and organize your image preparation projects.'}</p></div><button className="primary-button" onClick={newProject}>+ New Project</button></div>
+          {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
+          <div className="section-heading"><button className="secondary-button" onClick={()=>setProjectId(null)}>Back to Projects</button><span>{currentProject.assets.length} images</span></div>
+          <div className="preparation-panel" style={{marginBottom:24}}><h3>Add Images</h3><p>Upload original JPG, PNG or WebP images.</p><input type="file" aria-label="Add project images" multiple accept="image/jpeg,image/png,image/webp" onChange={addProjectImages}/></div>
+          {!currentProject.assets.length && <div className="empty-state"><h3>No images yet</h3><p>Add images to start preparing them.</p></div>}
+          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><div className="project-image"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this image and its processed versions?'))return;releaseAsset(a);if(sourceAsset?.assetId===a.id)setSourceAsset(null);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.filter(x=>x.id!==a.id)}:p));}}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} style={{width:'100%',maxHeight:160,objectFit:'contain'}}/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
+          </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? projectCards(projects) : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
+        </section>}
         {activePage === "profiles" && (
           <section className="dashboard">
             <div className="welcome-section">
               <div>
                 <h1>Image Profiles</h1>
                 <p>
-                  Organize image profiles for IZZI, social media and your own
-                  projects.
+                  Create and organize image profiles for different platforms and projects.
                 </p>
               </div>
 
@@ -1238,6 +1150,7 @@ function App() {
                       </p>
                     </div>
 
+                    {sourceAsset && <button className="primary-button" style={{marginBottom:8}} onClick={saveVersion}>Save to Project</button>}
                     <a
                       href={preparedImage.url}
                       download={preparedImage.name}
