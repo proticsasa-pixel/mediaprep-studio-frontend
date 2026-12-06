@@ -15,7 +15,20 @@ function App() {
   const [activePage, setActivePage] = useState("dashboard");
   const [selectedProfileGroup, setSelectedProfileGroup] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
-  const [profiles, setProfiles] = useState([]);
+  const [groups, setGroups] = useState([
+    { name: "IZZI", description: "Image profiles for the IZZI platform." },
+    { name: "Social Media", description: "Profiles for Instagram, Facebook, LinkedIn and more." },
+    { name: "My Custom Profiles", description: "Create and manage your own image specifications." },
+  ]);
+  const [groupForm, setGroupForm] = useState(null);
+  const [profiles, setProfiles] = useState(() => [
+    ["Instagram Square Post", 1080, 1080],
+    ["Instagram Portrait Post", 1080, 1350],
+    ["Instagram Story / Reel", 1080, 1920],
+    ["Facebook Landscape Post", 1200, 630],
+    ["LinkedIn Landscape Post", 1200, 627],
+    ["YouTube Thumbnail", 1280, 720],
+  ].map(([name, width, height], i) => ({ id: i + 1, group: "Social Media", name, width, height, description: "Suggested social media dimensions.", format: "JPG", quality: 85 })));
   const [editingProfileId, setEditingProfileId] = useState(null);
   const [profileForm, setProfileForm] = useState({
     name: "",
@@ -42,48 +55,25 @@ function App() {
 
   const handleImageSelect = (event) => {
     const file = event.target.files[0];
-
-    if (!file) {
+    if (!file || isPreparing) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
+      alert('Choose a JPG, PNG or WebP image no larger than 20 MB.');
+      event.target.value = '';
       return;
     }
-
-    if (selectedImage?.url) {
-      URL.revokeObjectURL(selectedImage.url);
-    }
-
-    if (preparedImage?.url) {
-      URL.revokeObjectURL(preparedImage.url);
-    }
-
-    setPreparedImage(null);
-    setPreparationError("");
+    if (selectedImage?.url) URL.revokeObjectURL(selectedImage.url);
+    clearPreparedImage();
     setCroppedAreaPixels(null);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
+    setSelectedImage({ file, url: URL.createObjectURL(file), name: file.name, size: file.size, type: file.type });
+    event.target.value = '';
+  };
 
-    if (!file.type.startsWith("image/")) {
-      alert("Please select a valid image file.");
-      event.target.value = "";
-      return;
-    }
-
-    const maxSize = 20 * 1024 * 1024;
-
-    if (file.size > maxSize) {
-      alert("Image size must not exceed 20 MB.");
-      event.target.value = "";
-      return;
-    }
-
-    const imageUrl = URL.createObjectURL(file);
-
-    setSelectedImage({
-      file,
-      url: imageUrl,
-      name: file.name,
-      size: file.size,
-      type: file.type,
-    });
+  const clearPreparedImage = () => {
+    if (preparedImage?.url) URL.revokeObjectURL(preparedImage.url);
+    setPreparedImage(null);
+    setPreparationError('');
   };
 
   const handleRemoveImage = () => {
@@ -124,13 +114,17 @@ function App() {
 
     try {
       const imageElement = new window.Image();
-      imageElement.src = selectedImage.url;
 
       await new Promise((resolve, reject) => {
         imageElement.onload = resolve;
         imageElement.onerror = reject;
+        imageElement.src = selectedImage.url;
       });
 
+      const upscale = cropMode === 'crop'
+        ? Math.max(selectedProfile.width / croppedAreaPixels.width, selectedProfile.height / croppedAreaPixels.height)
+        : Math.min(selectedProfile.width / imageElement.naturalWidth, selectedProfile.height / imageElement.naturalHeight);
+      if (upscale > 1.001 && !window.confirm('The selected image area is smaller than the target dimensions. Enlarging may reduce image quality. Continue?')) return;
       const canvas = document.createElement("canvas");
       canvas.width = selectedProfile.width;
       canvas.height = selectedProfile.height;
@@ -232,6 +226,7 @@ function App() {
         );
       });
 
+      if (blob.type !== mimeType) throw new Error("Unsupported export format.");
       if (preparedImage?.url) {
         URL.revokeObjectURL(preparedImage.url);
       }
@@ -253,12 +248,44 @@ function App() {
         width: selectedProfile.width,
         height: selectedProfile.height,
       });
-    } catch (error) {
-      console.error("Image preparation failed:", error);
+    } catch {
       setPreparationError("Something went wrong while preparing the image.");
     } finally {
       setIsPreparing(false);
     }
+  };
+
+  const saveGroup = (event) => {
+    event.preventDefault();
+    const name = groupForm.name.trim();
+    if (!name || groups.some(g => g.name !== groupForm.original && g.name.toLowerCase() === name.toLowerCase())) {
+      alert("Enter a unique group name.");
+      return;
+    }
+    const group = { name, description: groupForm.description.trim() };
+    if (groupForm.original !== null) {
+      setGroups(prev => prev.map(g => g.name === groupForm.original ? group : g));
+      setProfiles(prev => prev.map(p => p.group === groupForm.original ? { ...p, group: name } : p));
+    } else {
+      setGroups(prev => [...prev, group]);
+    }
+    setGroupForm(null);
+  };
+
+  const deleteGroup = (name) => {
+    const count = profiles.filter(p => p.group === name).length;
+    if (!window.confirm(`Delete "${name}" and its ${count} profiles? This cannot be undone.`)) return;
+    setGroups(prev => prev.filter(g => g.name !== name));
+    setProfiles(prev => prev.filter(p => p.group !== name));
+    if (selectedProfile?.group === name) {
+      setSelectedProfileId("");
+      clearPreparedImage();
+    }
+    setGroupForm(null);
+  };
+
+  const duplicateProfile = (profile) => {
+    setProfiles(prev => [...prev, { ...profile, id: Date.now(), name: `${profile.name} (Copy)` }]);
   };
 
   const handleProfileChange = (event) => {
@@ -280,9 +307,13 @@ function App() {
       !profileForm.width ||
       !profileForm.height ||
       Number(profileForm.width) <= 0 ||
-      Number(profileForm.height) <= 0
+      Number(profileForm.height) <= 0 ||
+      !Number.isInteger(Number(profileForm.width)) ||
+      !Number.isInteger(Number(profileForm.height)) ||
+      Number(profileForm.width) > 8192 || Number(profileForm.height) > 8192 ||
+      Number(profileForm.width) * Number(profileForm.height) > 32000000
     ) {
-      alert("Please enter valid image dimensions.");
+      alert("Enter whole pixel dimensions up to 8192 per side and 32 megapixels total.");
       return;
     }
 
@@ -370,6 +401,10 @@ function App() {
     setProfiles((previousProfiles) =>
       previousProfiles.filter((profile) => profile.id !== profileId),
     );
+    if (Number(selectedProfileId) === profileId) {
+      setSelectedProfileId("");
+      clearPreparedImage();
+    }
   };
 
   return (
@@ -457,7 +492,7 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div>
-            <span className="breadcrumb">Workspace / Dashboard</span>
+            <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation"})[activePage]}</span>
           </div>
 
           <div className="user-profile">
@@ -682,84 +717,40 @@ function App() {
                 </p>
               </div>
 
-              <button className="primary-button">+ New Profile</button>
+              {selectedProfileGroup === null && <button className="primary-button" onClick={() => setGroupForm({ original: null, name: "", description: "" })}>+ New Group</button>}
             </div>
 
             <div className="section-heading">
               <div>
                 <h2>Profile Groups</h2>
-                <p className="section-description">
-                  Manage image dimensions, formats and quality settings.
-                </p>
+                <p className="section-description">Manage image dimensions, formats and quality settings.</p>
               </div>
-
-              <span>0 profiles</span>
+              <span>{groups.length} groups · {profiles.length} profiles</span>
             </div>
 
             {selectedProfileGroup === null ? (
-              <div className="profile-groups">
-                <div
-                  className="profile-group"
-                  onClick={() => setSelectedProfileGroup("IZZI")}
-                >
-                  <div className="profile-group-icon">
-                    <SlidersHorizontal size={24} />
-                  </div>
-                  <div>
-                    <h3>IZZI</h3>
-                    <p>Image profiles for the IZZI platform.</p>
-                    <span>
-                      {
-                        profiles.filter((profile) => profile.group === "IZZI")
-                          .length
-                      }{" "}
-                      profiles
-                    </span>
-                  </div>
+              <>
+                {groupForm && <form className="profile-form" onSubmit={saveGroup}>
+                  <h3>{groupForm.original === null ? "New Group" : "Edit Group"}</h3>
+                  <div className="form-group"><label htmlFor="group-name">Group Name</label><input id="group-name" required maxLength={80} value={groupForm.name} onChange={e => setGroupForm(prev => ({ ...prev, name: e.target.value }))} /></div>
+                  <div className="form-group"><label htmlFor="group-description">Description</label><textarea id="group-description" value={groupForm.description} onChange={e => setGroupForm(prev => ({ ...prev, description: e.target.value }))} /></div>
+                  <div className="profile-card-actions"><button type="submit" className="primary-button">Save Group</button><button type="button" className="secondary-button" onClick={() => setGroupForm(null)}>Cancel</button></div>
+                </form>}
+                <div className="profile-groups">
+                  {groups.map(group => <div className="profile-group" key={group.name}>
+                    <div className="profile-group-icon"><SlidersHorizontal size={24} /></div>
+                    <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                      <h3>{group.name}</h3><p>{group.description}</p>
+                      <span>{profiles.filter(p => p.group === group.name).length} profiles</span>
+                      <div className="profile-card-actions" style={{ flexWrap: "wrap", marginTop: 12 }}>
+                        <button className="primary-button" onClick={() => { setGroupForm(null); handleCancelProfileForm(); setSelectedProfileGroup(group.name); }}>View Profiles</button>
+                        <button className="secondary-button" onClick={() => setGroupForm({ original: group.name, name: group.name, description: group.description })}>Edit</button>
+                        <button className="secondary-button" onClick={() => deleteGroup(group.name)}>Delete</button>
+                      </div>
+                    </div>
+                  </div>)}
                 </div>
-
-                <div
-                  className="profile-group"
-                  onClick={() => setSelectedProfileGroup("Social Media")}
-                >
-                  <div className="profile-group-icon">
-                    <SlidersHorizontal size={24} />
-                  </div>
-                  <div>
-                    <h3>Social Media</h3>
-                    <p>Profiles for Instagram, Facebook, LinkedIn and more.</p>
-                    <span>
-                      {
-                        profiles.filter(
-                          (profile) => profile.group === "Social Media",
-                        ).length
-                      }{" "}
-                      profiles
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className="profile-group"
-                  onClick={() => setSelectedProfileGroup("My Custom Profiles")}
-                >
-                  <div className="profile-group-icon">
-                    <SlidersHorizontal size={24} />
-                  </div>
-                  <div>
-                    <h3>My Custom Profiles</h3>
-                    <p>Create and manage your own image specifications.</p>
-                    <span>
-                      {
-                        profiles.filter(
-                          (profile) => profile.group === "My Custom Profiles",
-                        ).length
-                      }{" "}
-                      profiles
-                    </span>
-                  </div>
-                </div>
-              </div>
+              </>
             ) : (
               <div className="profile-group-view">
                 {isCreatingProfile ? (
@@ -963,6 +954,7 @@ function App() {
                                   Edit
                                 </button>
 
+                                <button className="secondary-button" type="button" onClick={() => duplicateProfile(profile)}>Duplicate</button>
                                 <button
                                   className="secondary-button"
                                   type="button"
@@ -1010,7 +1002,7 @@ function App() {
                   <h3>Upload Image</h3>
                   <p>Choose an image from your computer to get started.</p>
 
-                  <div className="upload-area">
+                  <div className="upload-area" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); handleImageSelect({ target: { files: event.dataTransfer.files, value: "" } }); }}>
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -1027,7 +1019,7 @@ function App() {
                     <button
                       className="secondary-button"
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isPreparing} onClick={() => fileInputRef.current?.click()}
                     >
                       Choose Image
                     </button>
@@ -1047,7 +1039,7 @@ function App() {
                               <button
                                 type="button"
                                 className={cropMode === "crop" ? "active" : ""}
-                                onClick={() => setCropMode("crop")}
+                                disabled={isPreparing} onClick={() => { clearPreparedImage(); setCropMode("crop"); }}
                               >
                                 Crop
                               </button>
@@ -1055,7 +1047,7 @@ function App() {
                               <button
                                 type="button"
                                 className={cropMode === "fit" ? "active" : ""}
-                                onClick={() => setCropMode("fit")}
+                                disabled={isPreparing} onClick={() => { clearPreparedImage(); setCropMode("fit"); }}
                               >
                                 Fit
                               </button>
@@ -1064,7 +1056,9 @@ function App() {
                             <button
                               type="button"
                               className="secondary-button"
+                              disabled={isPreparing}
                               onClick={() => {
+                                clearPreparedImage();
                                 setCrop({ x: 0, y: 0 });
                                 setZoom(1);
                               }}
@@ -1074,7 +1068,7 @@ function App() {
                           </div>
                         )}
 
-                        <div className="cropper-container">
+                        <div className="cropper-container" style={{pointerEvents: isPreparing ? "none" : undefined}}>
                           {selectedProfile && cropMode === "crop" ? (
                             <Cropper
                               image={selectedImage.url}
@@ -1083,8 +1077,8 @@ function App() {
                               aspect={
                                 selectedProfile.width / selectedProfile.height
                               }
-                              onCropChange={setCrop}
-                              onZoomChange={setZoom}
+                              onCropChange={(value) => { setCrop(value); if (preparedImage) clearPreparedImage(); }}
+                              onZoomChange={(value) => { setZoom(value); if (preparedImage) clearPreparedImage(); }}
                               onCropComplete={(_, croppedAreaPixels) =>
                                 setCroppedAreaPixels(croppedAreaPixels)
                               }
@@ -1098,7 +1092,7 @@ function App() {
                           )}
                         </div>
 
-                        {cropMode === "crop" && (
+                        {selectedProfile && cropMode === "crop" && (
                           <div className="zoom-control">
                             <label htmlFor="image-zoom">
                               Zoom: {zoom.toFixed(1)}×
@@ -1111,9 +1105,8 @@ function App() {
                               max="4"
                               step="0.1"
                               value={zoom}
-                              onChange={(event) =>
-                                setZoom(Number(event.target.value))
-                              }
+                              disabled={isPreparing}
+                              onChange={(event) => { clearPreparedImage(); setZoom(Number(event.target.value)); }}
                             />
                           </div>
                         )}
@@ -1143,7 +1136,7 @@ function App() {
                       <button
                         type="button"
                         className="remove-image-button"
-                        onClick={handleRemoveImage}
+                        disabled={isPreparing} onClick={handleRemoveImage}
                       >
                         Remove
                       </button>
@@ -1160,9 +1153,8 @@ function App() {
                   <select
                     className="preparation-select"
                     value={selectedProfileId}
-                    onChange={(event) =>
-                      setSelectedProfileId(event.target.value)
-                    }
+                    disabled={isPreparing}
+                    onChange={(event) => { clearPreparedImage(); setCroppedAreaPixels(null); setCrop({x:0,y:0}); setZoom(1); setSelectedProfileId(event.target.value); }}
                   >
                     <option value="" disabled>
                       Select an image profile
@@ -1203,7 +1195,7 @@ function App() {
                   <div className="settings-placeholder">
                     <span>Quality</span>
                     <strong>
-                      {selectedProfile ? `${selectedProfile.quality}%` : "—"}
+                      {selectedProfile ? (selectedProfile.format === "PNG" ? "Lossless" : `${selectedProfile.quality}%`) : "—"}
                     </strong>
                   </div>
                 </div>
