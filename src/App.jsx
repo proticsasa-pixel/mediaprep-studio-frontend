@@ -1,8 +1,9 @@
 import JSZip from "jszip";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import Cropper from "react-easy-crop";
 import "react-easy-crop/react-easy-crop.css";
 import "./App.css";
+import { authApi } from "./api";
 
 import {
   LayoutDashboard,
@@ -124,19 +125,85 @@ async function loadImage(url) {
   return image;
 }
 
+const SESSION_KEY = "mediaprep.access_token";
+
 function App() {
+  const [session, setSession] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [startupError, setStartupError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    async function restore() {
+      try {
+        const token = sessionStorage.getItem(SESSION_KEY);
+        if (token) {
+          const { user } = await authApi.me(token);
+          if (!cancelled) setSession({ token, user });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          if (error.status === 401) sessionStorage.removeItem(SESSION_KEY);
+          else setStartupError("Could not verify your session. Reload to retry.");
+        }
+      } finally { if (!cancelled) setChecking(false); }
+    }
+    restore();
+    return () => { cancelled = true; };
+  }, []);
+  const signIn = ({ access_token, user }) => {
+    sessionStorage.setItem(SESSION_KEY, access_token);
+    setSession({ token: access_token, user });
+  };
+  const signOut = async () => {
+    try { await authApi.logout(session.token); }
+    catch (error) { if (error.status !== 401) throw error; }
+    sessionStorage.removeItem(SESSION_KEY);
+    setSession(null);
+  };
+  if (checking || startupError) return <div className="dashboard"><h2>MediaPrep Studio</h2><p role="status">{startupError || "Checking your session…"}</p></div>;
+  return <Workspace key={session?.user.id || "guest"} user={session?.user} onSignIn={signIn} onSignOut={signOut}/>;
+}
+
+function Workspace({ user, onSignIn, onSignOut }) {
+  const ownedUrls = useRef(new Set());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    const urls = ownedUrls.current;
+    return () => { mounted.current = false; urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+  }, []);
+  const makeUrl = blob => {
+    const url = URL.createObjectURL(blob);
+    if (mounted.current) ownedUrls.current.add(url);
+    else URL.revokeObjectURL(url);
+    return url;
+  };
   const [activePage, setActivePage] = useState("dashboard");
   const [authNotice, setAuthNotice] = useState("");
-  const openAccountPage = page => { setAuthNotice(""); setActivePage(page); };
-  const submitAccountForm = event => {
+  const [authBusy, setAuthBusy] = useState(false);
+  const avatar = user ? user.name.trim().slice(0, 1).toUpperCase() : "G";
+  const openAccountPage = page => { if (!authBusy) { setAuthNotice(""); setActivePage(page); } };
+  const submitAccountForm = async event => {
     event.preventDefault();
+    if (authBusy) return;
     const data = new FormData(event.currentTarget);
     if (activePage === "register" && data.get("password") !== data.get("confirmPassword")) {
-      setAuthNotice("Passwords do not match.");
-      return;
+      setAuthNotice("Passwords do not match."); return;
     }
-    event.currentTarget.reset();
-    setAuthNotice("Account services are not connected yet. No credentials have been submitted or saved.");
+    setAuthBusy(true); setAuthNotice("");
+    try {
+      const credentials = { email: data.get("email"), password: data.get("password") };
+      const result = activePage === "register" ? await authApi.register({ ...credentials, name: data.get("name") }) : await authApi.login(credentials);
+      onSignIn(result);
+    } catch (error) { setAuthNotice(error.message); }
+    finally { setAuthBusy(false); }
+  };
+  const logout = async () => {
+    if (authBusy || !window.confirm("Sign out? Temporary workspace changes will be discarded.")) return;
+    setAuthBusy(true); setAuthNotice("");
+    try { await onSignOut(); }
+    catch (error) { setAuthNotice(error.message); }
+    finally { setAuthBusy(false); }
   };
   const [selectedProfileGroup, setSelectedProfileGroup] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
@@ -212,7 +279,7 @@ function App() {
       const blob = await renderImage(image, editProfile, batchEdit.mode, area);
       const old = batch.results.find(r => r.assetId === editAsset.id);
       const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[editProfile.format];
-      const result = {assetId:editAsset.id, name:`${editAsset.name.replace(/\.[^/.]+$/, '')}-${editProfile.width}x${editProfile.height}.${ext}`, status:'Processed', blob, url:URL.createObjectURL(blob), size:blob.size, type:blob.type, width:editProfile.width, height:editProfile.height, mode:batchEdit.mode, crop:batchEdit.crop, zoom:batchEdit.zoom, adjusted:true};
+      const result = {assetId:editAsset.id, name:`${editAsset.name.replace(/\.[^/.]+$/, '')}-${editProfile.width}x${editProfile.height}.${ext}`, status:'Processed', blob, url:makeUrl(blob), size:blob.size, type:blob.type, width:editProfile.width, height:editProfile.height, mode:batchEdit.mode, crop:batchEdit.crop, zoom:batchEdit.zoom, adjusted:true};
       if (old?.url) URL.revokeObjectURL(old.url);
       setBatch(prev => ({...prev,results:prev.results.map(r => r.assetId === result.assetId ? result : r)}));
       setBatchEdit(null);
@@ -231,7 +298,7 @@ function App() {
   };
   const saveBatch = () => {
     if (!currentProject || batch.saved || zipBusy) return;
-    const versions = new Map(batch.results.filter(r => r.blob).map(r => [r.assetId, {...r, id:crypto.randomUUID(), url:URL.createObjectURL(r.blob)}]));
+    const versions = new Map(batch.results.filter(r => r.blob).map(r => [r.assetId, {...r, id:crypto.randomUUID(), url:makeUrl(r.blob)}]));
     setProjects(prev => prev.map(p => p.id === currentProject.id ? {...p, assets:p.assets.map(a => versions.has(a.id) ? {...a, versions:[...a.versions, versions.get(a.id)]} : a)} : p));
     setBatch(prev => ({...prev, saved:true}));
   };
@@ -287,7 +354,7 @@ function App() {
           } else {
             const blob = await renderImage(image, profile, batch.mode, area);
             const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[profile.format];
-            result = {assetId:asset.id,name:`${asset.name.replace(/\.[^/.]+$/, '')}-${profile.width}x${profile.height}.${ext}`,status:'Processed',blob,url:URL.createObjectURL(blob),size:blob.size,type:blob.type,width:profile.width,height:profile.height};
+            result = {assetId:asset.id,name:`${asset.name.replace(/\.[^/.]+$/, '')}-${profile.width}x${profile.height}.${ext}`,status:'Processed',blob,url:makeUrl(blob),size:blob.size,type:blob.type,width:profile.width,height:profile.height};
           }
         } catch {
           result = {assetId:asset.id,name:asset.name,status:'Failed',reason:'Image could not be processed'};
@@ -304,7 +371,7 @@ function App() {
   const allAssets = projects.flatMap(p => p.assets);
   const allVersions = allAssets.flatMap(a => a.versions);
   const storage = [...allAssets, ...allVersions].reduce((sum, a) => sum + a.size, 0);
-  const newProject = () => { setActivePage("projects"); setProjectId(null); setProjectForm({ id: null, name: "", description: "" }); };
+  const newProject = () => { if (!user) { openAccountPage("login"); return; } setActivePage("projects"); setProjectId(null); setProjectForm({ id: null, name: "", description: "" }); };
   const saveProject = (event) => {
     event.preventDefault();
     const name = projectForm.name.trim();
@@ -325,7 +392,7 @@ function App() {
     const files = Array.from(event.target.files);
     const valid = files.filter(f => ['image/jpeg','image/png','image/webp'].includes(f.type) && f.size <= 20*1024*1024);
     if (valid.length !== files.length) alert('Some files were skipped. Use JPG, PNG or WebP up to 20 MB.');
-    const assets = valid.map(file => ({id: crypto.randomUUID(), file, name:file.name, size:file.size, type:file.type, url:URL.createObjectURL(file), versions:[]}));
+    const assets = valid.map(file => ({id: crypto.randomUUID(), file, name:file.name, size:file.size, type:file.type, url:makeUrl(file), versions:[]}));
     setProjects(prev => prev.map(p => p.id === projectId ? {...p, assets:[...p.assets,...assets]} : p));
     event.target.value = '';
   };
@@ -338,7 +405,7 @@ function App() {
     if (!preparedImage?.blob || !sourceAsset) return;
     const {projectId:pid, assetId:aid} = sourceAsset;
     if (!projects.some(p => p.id === pid && p.assets.some(a => a.id === aid))) return;
-    const version = {...preparedImage, id:crypto.randomUUID(), url:URL.createObjectURL(preparedImage.blob)};
+    const version = {...preparedImage, id:crypto.randomUUID(), url:makeUrl(preparedImage.blob)};
     setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
     handleRemoveImage(); setProjectId(pid); setActivePage('projects');
   };
@@ -361,7 +428,7 @@ function App() {
     setCroppedAreaPixels(null);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
-    setSelectedImage({ file, url: URL.createObjectURL(file), name: file.name, size: file.size, type: file.type });
+    setSelectedImage({ file, url: makeUrl(file), name: file.name, size: file.size, type: file.type });
     event.target.value = '';
   };
 
@@ -438,7 +505,7 @@ function App() {
 
       setPreparedImage({
         blob,
-        url: URL.createObjectURL(blob),
+        url: makeUrl(blob),
         name: `${originalName}-${selectedProfile.width}x${selectedProfile.height}.${extension}`,
         size: blob.size,
         type: blob.type,
@@ -631,6 +698,7 @@ function App() {
             className={`nav-link ${activePage === "projects" ? "active" : ""}`}
             onClick={(event) => {
               event.preventDefault();
+              if (!user) { openAccountPage("login"); return; }
               setActivePage("projects");
               setProjectId(null); setProjectForm(null);
             }}
@@ -674,11 +742,11 @@ function App() {
           <div className="sidebar-divider"></div>
 
           <a href="#" className="sidebar-user" style={{textDecoration:"none",color:"inherit"}} onClick={event => {event.preventDefault(); openAccountPage("account");}}>
-            <div className="sidebar-avatar">G</div>
+            <div className="sidebar-avatar">{avatar}</div>
 
             <div className="sidebar-user-info">
               <strong>My Account</strong>
-              <small>Guest workspace</small>
+              <small>{user ? user.name : "Guest workspace"}</small>
             </div>
           </a>
 
@@ -695,7 +763,7 @@ function App() {
 
           <a href="#" className="user-profile" style={{textDecoration:"none",color:"inherit"}} onClick={event => {event.preventDefault(); openAccountPage("account");}}>
             <span>My Account</span>
-            <div className="avatar">G</div>
+            <div className="avatar">{avatar}</div>
           </a>
         </header>
 
@@ -706,22 +774,23 @@ function App() {
               <p>Manage your MediaPrep Studio account.</p></div>
             </div>
             <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
-              <p style={{margin:0,color:"#64748B"}}>Guest mode — account services will be available after the backend is connected. Your current workspace is temporary.</p>
+              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Projects and profiles remain temporary until the next integration stages." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
               {(activePage === "account" || activePage === "settings") ? <>
                 <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
-                <p style={{margin:0}}>Not signed in</p>
+                <p style={{margin:0}}>{user ? `${user.name} · ${user.email}` : "Not signed in"}</p>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                  <button className="primary-button" onClick={()=>openAccountPage("login")}>Login</button>
-                  <button className="secondary-button" onClick={()=>openAccountPage("register")}>Register</button>
-                  <button className="secondary-button" disabled title="Sign in is required">Logout</button>
+                  {!user && <button className="primary-button" onClick={()=>openAccountPage("login")}>Login</button>}
+                  {!user && <button className="secondary-button" onClick={()=>openAccountPage("register")}>Register</button>}
+                  {user && <button className="secondary-button" disabled={authBusy} onClick={logout}>Logout</button>}
                 </div>
+                {authNotice && <p role="alert">{authNotice}</p>}
                 {activePage === "settings" && <p style={{margin:0}}>Account preferences and password changes require a connected account.</p>}
               </> : <form className="profile-form" style={{marginTop:0}} key={activePage} onSubmit={submitAccountForm}>
                 {activePage === "register" && <div className="form-group"><label htmlFor="account-name">Full name</label><input id="account-name" name="name" autoComplete="name" required maxLength={120}/></div>}
                 <div className="form-group"><label htmlFor="account-email">Email</label><input id="account-email" name="email" type="email" autoComplete="email" required/></div>
                 <div className="form-group"><label htmlFor="account-password">Password</label><input id="account-password" name="password" type="password" autoComplete={activePage === "register" ? "new-password" : "current-password"} required minLength={activePage === "register" ? 8 : undefined}/></div>
                 {activePage === "register" && <div className="form-group"><label htmlFor="account-confirm">Confirm password</label><input id="account-confirm" name="confirmPassword" type="password" autoComplete="new-password" required minLength={8}/></div>}
-                <button className="primary-button" type="submit">{activePage === "login" ? "Login" : "Register"}</button>
+                <button className="primary-button" type="submit" disabled={authBusy}>{authBusy ? "Please wait…" : activePage === "login" ? "Login" : "Register"}</button>
                 {authNotice && <p role="status" style={{margin:0,color:"#173B56"}}>{authNotice}</p>}
                 <button className="secondary-button" type="button" onClick={()=>openAccountPage(activePage === "login" ? "register" : "login")}>{activePage === "login" ? "Create an account" : "Already have an account? Login"}</button>
                 <button className="secondary-button" type="button" onClick={()=>openAccountPage("account")}>Back to My Account</button>
@@ -783,7 +852,7 @@ function App() {
             {projects.length ? projectCards(projects.slice(0,3)) : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
           </section>
         )}
-        {activePage === "projects" && <section className="dashboard">
+        {user && activePage === "projects" && <section className="dashboard">
           <div className="welcome-section"><div><h1>{currentProject ? currentProject.name : 'My Projects'}</h1><p>{currentProject ? currentProject.description : 'Manage and organize your image preparation projects.'}</p></div><button className="primary-button" onClick={newProject}>+ New Project</button></div>
           {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
           <div className="section-heading"><button className="secondary-button" onClick={()=>setProjectId(null)}>Back to Projects</button><span>{currentProject.assets.length} images</span></div>
