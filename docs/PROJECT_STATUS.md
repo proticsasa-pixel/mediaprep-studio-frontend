@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 7, 2026  
-**Current priority:** Implement reusable custom dialogs, then consider Entire Profile Group processing if the deadline permits; complete regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Current priority:** Decide whether Entire Profile Group processing fits the deadline; prioritize regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -660,3 +660,42 @@ December 7, 2026
 - Deliver complete replacement files when practical; test one observable behavior at a time.
 - Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
 - Run lint and build, commit, push and update this document after each tested milestone.
+
+## Progress Update – Custom MediaPrep Dialogs
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Replaced native browser confirmation and alert dialogs with reusable MediaPrep Studio dialogs; existing inline errors retained.
+- Updated `src/App.jsx` and `src/App.css`; no API changes required.
+- Verified project deletion dialog appearance, Cancel and Escape dismissal without deletion.
+- Created and deleted a temporary Dialog Test project using the new confirmation dialog.
+- Verified upscaling warning and successful Crop output at 1080 × 1080 px after confirmation.
+- Verified dismissal of the upscaling warning on cancellation; absence of a newly generated result was not separately confirmed.
+- ESLint passed without reported errors.
+- Production build passed: Vite 8.4.0, 2210 modules, 229 ms.
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `248698a` — Replace native browser dialogs with custom MediaPrep dialogs
+- Successfully pushed to GitHub.
+- Previous documentation checkpoint: `37fdc1a`.
+- Backend checkpoint: `6530d0b`.
+
+### Remaining Limitations
+- Other dialog paths, including profile/group deletion, original/version deletion, batch discard, batch crop upscaling, logout and validation alerts, require regression testing.
+- Keyboard focus management, responsive appearance and accessibility have not been fully verified.
+- Earlier integration and backend limitations remain applicable, including batch partial failure/retry tests, ZIP regression, ownership and account isolation, and production storage.
+
+### Next Development Phase
+1. Decide with the user whether to implement Entire Profile Group processing within the remaining time. This optional feature must not delay the required MVP or deployment.
+2. Complete full-stack regression tests and fix blocking defects.
+3. Deploy frontend, Flask API and PostgreSQL with persistent production image storage and verify deployed functionality.
+4. Complete README documentation and presentation.
+
+### Resume Instructions
+- Save, commit and push this documentation update before further development.
+- If Entire Profile Group is approved, obtain the latest `frontend/src/App.jsx` and `frontend/src/App.css` (and `src/api.js` if needed).
+- Preserve existing single-profile and batch processing, authentication and persistence behavior.
+- Continue with complete replacement files, one observable test at a time, lint, build, commit, push and documentation updates.
