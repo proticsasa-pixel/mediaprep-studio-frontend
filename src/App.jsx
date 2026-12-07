@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import Cropper from "react-easy-crop";
 import "react-easy-crop/react-easy-crop.css";
 import "./App.css";
-import { authApi } from "./api";
+import { authApi, profilesApi } from "./api";
 
 import {
   LayoutDashboard,
@@ -125,6 +125,8 @@ async function loadImage(url) {
   return image;
 }
 
+const normalizeProfile = p => ({ ...p, description: p.description || "", format: p.format === "WEBP" ? "WebP" : p.format });
+
 const SESSION_KEY = "mediaprep.access_token";
 
 function App() {
@@ -161,10 +163,10 @@ function App() {
     setSession(null);
   };
   if (checking || startupError) return <div className="dashboard"><h2>MediaPrep Studio</h2><p role="status">{startupError || "Checking your session…"}</p></div>;
-  return <Workspace key={session?.user.id || "guest"} user={session?.user} onSignIn={signIn} onSignOut={signOut}/>;
+  return <Workspace key={session?.user.id || "guest"} user={session?.user} token={session?.token} onExpired={() => { sessionStorage.removeItem(SESSION_KEY); setSession(null); }} onSignIn={signIn} onSignOut={signOut}/>;
 }
 
-function Workspace({ user, onSignIn, onSignOut }) {
+function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const ownedUrls = useRef(new Set());
   const mounted = useRef(true);
   useEffect(() => {
@@ -207,13 +209,13 @@ function Workspace({ user, onSignIn, onSignOut }) {
   };
   const [selectedProfileGroup, setSelectedProfileGroup] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
-  const [groups, setGroups] = useState([
+  const [groups, setGroups] = useState(token ? [] : [
     { name: "IZZI", description: "Image profiles for the IZZI platform." },
     { name: "Social Media", description: "Profiles for Instagram, Facebook, LinkedIn and more." },
     { name: "My Custom Profiles", description: "Create and manage your own image specifications." },
   ]);
   const [groupForm, setGroupForm] = useState(null);
-  const [profiles, setProfiles] = useState(() => [
+  const [profiles, setProfiles] = useState(() => token ? [] : [
     ["Instagram Square Post", 1080, 1080],
     ["Instagram Portrait Post", 1080, 1350],
     ["Instagram Story / Reel", 1080, 1920],
@@ -234,7 +236,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
   const fileInputRef = useRef(null);
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const selectedProfile = profiles.find(
-    (profile) => profile.id === Number(selectedProfileId),
+    (profile) => String(profile.id) === selectedProfileId,
   );
 
   const [cropMode, setCropMode] = useState("crop");
@@ -260,7 +262,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
   const editArea = useRef(null);
-  const editProfile = profiles.find(p => p.id === Number(batch?.profileId));
+  const editProfile = profiles.find(p => String(p.id) === String(batch?.profileId));
   const editAsset = currentProject?.assets.find(a => a.id === batchEdit?.assetId);
   const openBatchEdit = r => {
     editArea.current = null;
@@ -332,7 +334,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
     setProjectId(pid); setProjectForm(null); setActivePage('projects');
   };
   const runBatch = async () => {
-    const profile = profiles.find(p => p.id === Number(batch.profileId));
+    const profile = profiles.find(p => String(p.id) === String(batch.profileId));
     if (!profile || batchBusy) return;
     const assets = currentProject.assets.filter(a => batch.ids.includes(a.id));
     batchStop.current = false;
@@ -519,6 +521,39 @@ function Workspace({ user, onSignIn, onSignOut }) {
     }
   };
 
+  const [profileLoad, setProfileLoad] = useState(token ? "loading" : "ready");
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [profileError, setProfileError] = useState("");
+  const profileLock = useRef(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const expiredRef = useRef(onExpired);
+  useEffect(() => { expiredRef.current = onExpired; }, [onExpired]);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    Promise.all([profilesApi.groups(token), profilesApi.list(token)]).then(([g, p]) => {
+      if (cancelled) return;
+      setGroups(g.groups);
+      setProfiles(p.profiles.map(normalizeProfile));
+      setProfileLoad("ready");
+    }).catch(error => {
+      if (cancelled) return;
+      if (error.status === 401) expiredRef.current();
+      else { setProfileError(error.message); setProfileLoad("error"); }
+    });
+    return () => { cancelled = true; };
+  }, [token, profileRetry]);
+  const profileMutation = async action => {
+    if (profileLock.current || profileLoad !== "ready") return;
+    profileLock.current = true; setProfileBusy(true); setProfileError("");
+    try { await action(); }
+    catch (error) {
+      if (!mounted.current) return;
+      if (error.status === 401) onExpired();
+      else setProfileError(error.message);
+    } finally { profileLock.current = false; if (mounted.current) setProfileBusy(false); }
+  };
+
   const saveGroup = (event) => {
     event.preventDefault();
     const name = groupForm.name.trim();
@@ -527,6 +562,16 @@ function Workspace({ user, onSignIn, onSignOut }) {
       return;
     }
     const group = { name, description: groupForm.description.trim() };
+    if (token) {
+      const original = groupForm.original;
+      const id = groups.find(g => g.name === original)?.id;
+      return profileMutation(async () => {
+        const { group: saved } = await profilesApi.saveGroup(token, id, group);
+        setGroups(prev => id ? prev.map(g => g.id === id ? saved : g) : [...prev, saved]);
+        if (id) setProfiles(prev => prev.map(p => p.group_id === id ? {...p, group: saved.name} : p));
+        setGroupForm(null);
+      });
+    }
     if (groupForm.original !== null) {
       setGroups(prev => prev.map(g => g.name === groupForm.original ? group : g));
       setProfiles(prev => prev.map(p => p.group === groupForm.original ? { ...p, group: name } : p));
@@ -539,6 +584,13 @@ function Workspace({ user, onSignIn, onSignOut }) {
   const deleteGroup = (name) => {
     const count = profiles.filter(p => p.group === name).length;
     if (!window.confirm(`Delete "${name}" and its ${count} profiles? This cannot be undone.`)) return;
+    if (token) return profileMutation(async () => {
+      await profilesApi.deleteGroup(token, groups.find(g => g.name === name).id);
+      removeGroupLocally(name);
+    });
+    removeGroupLocally(name);
+  };
+  const removeGroupLocally = name => {
     setGroups(prev => prev.filter(g => g.name !== name));
     setProfiles(prev => prev.filter(p => p.group !== name));
     if (selectedProfile?.group === name) {
@@ -549,7 +601,11 @@ function Workspace({ user, onSignIn, onSignOut }) {
   };
 
   const duplicateProfile = (profile) => {
-    setProfiles(prev => [...prev, { ...profile, id: Date.now(), name: `${profile.name} (Copy)` }]);
+    if (token) return profileMutation(async () => {
+      const { profile: saved } = await profilesApi.duplicate(token, profile.id);
+      setProfiles(prev => [...prev, normalizeProfile(saved)]);
+    });
+    setProfiles(prev => [...prev, { ...profile, id: crypto.randomUUID(), name: `${profile.name} (Copy)` }]);
   };
 
   const handleProfileChange = (event) => {
@@ -581,6 +637,17 @@ function Workspace({ user, onSignIn, onSignOut }) {
       return;
     }
 
+    if (token) return profileMutation(async () => {
+      const group_id = groups.find(g => g.name === selectedProfileGroup).id;
+      const { profile: saved } = await profilesApi.saveProfile(token, editingProfileId, {
+        group_id, name: profileForm.name.trim(), description: profileForm.description.trim(),
+        width: Number(profileForm.width), height: Number(profileForm.height),
+        format: profileForm.format.toUpperCase(), quality: Number(profileForm.quality),
+      });
+      setProfiles(prev => editingProfileId !== null ? prev.map(p => p.id === editingProfileId ? normalizeProfile(saved) : p) : [...prev, normalizeProfile(saved)]);
+      if (String(editingProfileId) === selectedProfileId) { clearPreparedImage(); setCroppedAreaPixels(null); }
+      handleCancelProfileForm();
+    });
     if (editingProfileId !== null) {
       setProfiles((previousProfiles) =>
         previousProfiles.map((profile) =>
@@ -599,7 +666,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
       );
     } else {
       const newProfile = {
-        id: Date.now(),
+        id: crypto.randomUUID(),
         group: selectedProfileGroup,
         name: profileForm.name,
         description: profileForm.description,
@@ -662,10 +729,17 @@ function Workspace({ user, onSignIn, onSignOut }) {
       return;
     }
 
+    if (token) return profileMutation(async () => {
+      await profilesApi.deleteProfile(token, profileId);
+      removeProfileLocally(profileId);
+    });
+    removeProfileLocally(profileId);
+  };
+  const removeProfileLocally = profileId => {
     setProfiles((previousProfiles) =>
       previousProfiles.filter((profile) => profile.id !== profileId),
     );
-    if (Number(selectedProfileId) === profileId) {
+    if (selectedProfileId === String(profileId)) {
       setSelectedProfileId("");
       clearPreparedImage();
     }
@@ -674,7 +748,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
   return (
     <div className="app-layout">
       {/* Lijeva navigacija */}
-      <aside className="sidebar">
+      <aside className="sidebar" inert={profileBusy ? true : undefined}>
         <div className="brand">
           <h2>MediaPrep</h2>
           <span>STUDIO</span>
@@ -756,7 +830,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
 
       {/* Glavni dio aplikacije */}
       <main className="main-content">
-        <header className="topbar">
+        <header className="topbar" inert={profileBusy ? true : undefined}>
           <div>
             <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation", account: "My Account", settings: "Settings", login: "Login", register: "Register"})[activePage]}</span>
           </div>
@@ -774,7 +848,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
               <p>Manage your MediaPrep Studio account.</p></div>
             </div>
             <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
-              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Projects and profiles remain temporary until the next integration stages." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
+              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles are saved to your account. Projects remain temporary until the next integration stage." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
               {(activePage === "account" || activePage === "settings") ? <>
                 <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
                 <p style={{margin:0}}>{user ? `${user.name} · ${user.email}` : "Not signed in"}</p>
@@ -866,8 +940,11 @@ function Workspace({ user, onSignIn, onSignOut }) {
           <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this image and its processed versions?'))return;releaseAsset(a);if(sourceAsset?.assetId===a.id)setSourceAsset(null);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.filter(x=>x.id!==a.id)}:p));}}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} style={{width:'100%',maxHeight:160,objectFit:'contain'}}/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
           </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? projectCards(projects) : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
         </section>}
-        {activePage === "profiles" && (
-          <section className="dashboard">
+        {token && profileLoad !== "ready" && <section className="dashboard"><p role="status">{profileLoad === "loading" ? "Loading saved profiles…" : profileError}</p>{profileLoad === "error" && <button className="secondary-button" onClick={() => { setProfileError(""); setProfileLoad("loading"); setProfileRetry(n => n + 1); }}>Retry loading profiles</button>}</section>}
+        {activePage === "profiles" && profileLoad === "ready" && (
+          <section className="dashboard" aria-busy={profileBusy}>
+            {profileError && <p role="alert">{profileError}</p>}
+            <fieldset disabled={profileBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
             <div className="welcome-section">
               <div>
                 <h1>Image Profiles</h1>
@@ -1132,6 +1209,7 @@ function Workspace({ user, onSignIn, onSignOut }) {
                 )}
               </div>
             )}
+            </fieldset>
           </section>
         )}
 

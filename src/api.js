@@ -102,3 +102,13 @@ export const authApi = {
       token,
     }),
 };
+
+export const profilesApi = {
+  groups: token => apiRequest("/profile-groups", { token }),
+  list: token => apiRequest("/profiles", { token }),
+  saveGroup: (token, id, body) => apiRequest(id ? `/profile-groups/${id}` : "/profile-groups", { token, method: id ? "PUT" : "POST", body }),
+  deleteGroup: (token, id) => apiRequest(`/profile-groups/${id}`, { token, method: "DELETE" }),
+  saveProfile: (token, id, body) => apiRequest(id ? `/profiles/${id}` : "/profiles", { token, method: id ? "PUT" : "POST", body }),
+  deleteProfile: (token, id) => apiRequest(`/profiles/${id}`, { token, method: "DELETE" }),
+  duplicate: (token, id) => apiRequest(`/profiles/${id}/duplicate`, { token, method: "POST" }),
+};
