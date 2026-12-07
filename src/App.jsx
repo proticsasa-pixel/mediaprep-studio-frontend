@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import Cropper from "react-easy-crop";
 import "react-easy-crop/react-easy-crop.css";
 import "./App.css";
-import { authApi, profilesApi } from "./api";
+import { authApi, profilesApi, projectsApi } from "./api";
 
 import {
   LayoutDashboard,
@@ -166,6 +166,13 @@ function App() {
   return <Workspace key={session?.user.id || "guest"} user={session?.user} token={session?.token} onExpired={() => { sessionStorage.removeItem(SESSION_KEY); setSession(null); }} onSignIn={signIn} onSignOut={signOut}/>;
 }
 
+function ProjectCards({ items, onOpen, onEdit, onDelete }) {
+  return <div className="projects-grid">{items.map(p => <article className="project-card" key={p.id}>
+    <div className="project-image" style={{display:'grid',placeItems:'center',background:'#E5F1EF'}}>{p.assets[0] ? <img src={p.assets[0].url} alt={p.assets[0].name}/> : <FolderOpen size={48} color="#2A8C82"/>}</div>
+    <div className="project-info"><h3>{p.name}</h3><p>{p.description || 'No description'}</p><div className="project-meta"><span>{p.assets.length} images</span><span>{p.assets.reduce((n,a)=>n+a.versions.length,0)} processed</span></div>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>onOpen(p)}>Open Project</button><button className="secondary-button" onClick={()=>onEdit(p)}>Edit</button><button className="secondary-button" onClick={()=>onDelete(p)}>Delete</button></div></div></article>)}</div>;
+}
+
 function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const ownedUrls = useRef(new Set());
   const mounted = useRef(true);
@@ -248,6 +255,11 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const [preparationError, setPreparationError] = useState("");
 
   const [projects, setProjects] = useState([]);
+  const [projectLoad, setProjectLoad] = useState(token ? "loading" : "ready");
+  const [projectRetry, setProjectRetry] = useState(0);
+  const [projectError, setProjectError] = useState("");
+  const [projectBusy, setProjectBusy] = useState(false);
+  const projectLock = useRef(false);
   const [projectId, setProjectId] = useState(null);
   const [projectForm, setProjectForm] = useState(null);
   const [sourceAsset, setSourceAsset] = useState(null);
@@ -373,22 +385,47 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const allAssets = projects.flatMap(p => p.assets);
   const allVersions = allAssets.flatMap(a => a.versions);
   const storage = [...allAssets, ...allVersions].reduce((sum, a) => sum + a.size, 0);
-  const newProject = () => { if (!user) { openAccountPage("login"); return; } setActivePage("projects"); setProjectId(null); setProjectForm({ id: null, name: "", description: "" }); };
-  const saveProject = (event) => {
+  const newProject = () => {
+    if (!user) { openAccountPage("login"); return; }
+    if (projectLoad !== "ready" || projectLock.current) return;
+    setProjectError(""); setActivePage("projects"); setProjectId(null);
+    setProjectForm({ id: null, name: "", description: "" });
+  };
+  const projectMutation = async action => {
+    if (!token || projectLock.current || projectLoad !== "ready") return;
+    projectLock.current = true; setProjectBusy(true); setProjectError("");
+    try { await action(); }
+    catch (error) {
+      if (!mounted.current) return;
+      if (error.status === 401) onExpired();
+      else setProjectError(error.message);
+    } finally { projectLock.current = false; if (mounted.current) setProjectBusy(false); }
+  };
+  const saveProject = event => {
     event.preventDefault();
     const name = projectForm.name.trim();
-    if (!name) return;
-    const id = projectForm.id || crypto.randomUUID();
-    setProjects(prev => projectForm.id ? prev.map(p => p.id === id ? {...p, name, description: projectForm.description.trim()} : p) : [{id, name, description: projectForm.description.trim(), assets: []}, ...prev]);
-    setProjectForm(null); setProjectId(id);
+    if (!name) { setProjectError("Enter a project name."); return; }
+    const id = projectForm.id;
+    return projectMutation(async () => {
+      const { project: saved } = await projectsApi.save(token, id, {name, description: projectForm.description.trim()});
+      if (!mounted.current) return;
+      setProjects(prev => id ? prev.map(p => p.id === id ? {...p, ...saved, description: saved.description || "", assets:p.assets} : p) : [{...saved, description:saved.description || "", assets:[]}, ...prev]);
+      setProjectForm(null); setProjectId(saved.id);
+    });
   };
   const releaseAsset = a => { URL.revokeObjectURL(a.url); a.versions.forEach(v => URL.revokeObjectURL(v.url)); };
   const deleteProject = p => {
-    if (!window.confirm(`Delete ${p.name} and all its images?`)) return;
-    p.assets.forEach(releaseAsset);
-    setProjects(prev => prev.filter(x => x.id !== p.id));
-    if (sourceAsset?.projectId === p.id) setSourceAsset(null);
-    setProjectId(null); setProjectForm(null);
+    if (projectLock.current || !window.confirm(`Delete ${p.name} and all its images?`)) return;
+    return projectMutation(async () => {
+      const result = await projectsApi.remove(token, p.id);
+      if (!mounted.current) return;
+      p.assets.forEach(releaseAsset);
+      setProjects(prev => prev.filter(x => x.id !== p.id));
+      setBatchSelection(prev => { const next = {...prev}; delete next[p.id]; return next; });
+      if (sourceAsset?.projectId === p.id) setSourceAsset(null);
+      setProjectId(null); setProjectForm(null);
+      if (result?.warning) setProjectError(String(result.warning));
+    });
   };
   const addProjectImages = event => {
     const files = Array.from(event.target.files);
@@ -411,10 +448,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
     handleRemoveImage(); setProjectId(pid); setActivePage('projects');
   };
-  const projectCards = items => <div className="projects-grid">{items.map(p => <article className="project-card" key={p.id}>
-    <div className="project-image" style={{display:'grid',placeItems:'center',background:'#E5F1EF'}}>{p.assets[0] ? <img src={p.assets[0].url} alt={p.assets[0].name}/> : <FolderOpen size={48} color="#2A8C82"/>}</div>
-    <div className="project-info"><h3>{p.name}</h3><p>{p.description || 'No description'}</p><div className="project-meta"><span>{p.assets.length} images</span><span>{p.assets.reduce((n,a)=>n+a.versions.length,0)} processed</span></div>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>{setProjectId(p.id);setProjectForm(null);setActivePage('projects');}}>Open Project</button><button className="secondary-button" onClick={()=>{setActivePage('projects');setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}}>Edit</button><button className="secondary-button" onClick={()=>deleteProject(p)}>Delete</button></div></div></article>)}</div>;
+
 
   const handleImageSelect = (event) => {
     const file = event.target.files[0];
@@ -543,6 +577,20 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     });
     return () => { cancelled = true; };
   }, [token, profileRetry]);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    projectsApi.list(token).then(({projects: saved}) => {
+      if (cancelled) return;
+      setProjects(saved.map(p => ({...p, description:p.description || "", assets:[]})));
+      setProjectLoad("ready");
+    }).catch(error => {
+      if (cancelled) return;
+      if (error.status === 401) expiredRef.current();
+      else { setProjectError(error.message); setProjectLoad("error"); }
+    });
+    return () => { cancelled = true; };
+  }, [token, projectRetry]);
   const profileMutation = async action => {
     if (profileLock.current || profileLoad !== "ready") return;
     profileLock.current = true; setProfileBusy(true); setProfileError("");
@@ -748,7 +796,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   return (
     <div className="app-layout">
       {/* Lijeva navigacija */}
-      <aside className="sidebar" inert={profileBusy ? true : undefined}>
+      <aside className="sidebar" inert={profileBusy || projectBusy ? true : undefined}>
         <div className="brand">
           <h2>MediaPrep</h2>
           <span>STUDIO</span>
@@ -830,7 +878,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
       {/* Glavni dio aplikacije */}
       <main className="main-content">
-        <header className="topbar" inert={profileBusy ? true : undefined}>
+        <header className="topbar" inert={profileBusy || projectBusy ? true : undefined}>
           <div>
             <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation", account: "My Account", settings: "Settings", login: "Login", register: "Register"})[activePage]}</span>
           </div>
@@ -848,7 +896,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               <p>Manage your MediaPrep Studio account.</p></div>
             </div>
             <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
-              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles are saved to your account. Projects remain temporary until the next integration stage." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
+              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles and projects are saved to your account. Project images remain temporary until the next integration stage." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
               {(activePage === "account" || activePage === "settings") ? <>
                 <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
                 <p style={{margin:0}}>{user ? `${user.name} · ${user.email}` : "Not signed in"}</p>
@@ -873,8 +921,10 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
           </section>
         )}
 
-        {activePage === "dashboard" && (
-          <section className="dashboard">
+        {token && ["dashboard", "projects"].includes(activePage) && projectLoad !== "ready" && <section className="dashboard"><p role="status">{projectLoad === "loading" ? "Loading saved projects…" : projectError}</p>{projectLoad === "error" && <button className="secondary-button" onClick={() => {setProjectError(""); setProjectLoad("loading"); setProjectRetry(n => n + 1);}}>Retry loading projects</button>}</section>}
+        {projectLoad === "ready" && projectError && ["dashboard", "projects"].includes(activePage) && <section className="dashboard"><p role="alert">{projectError}</p></section>}
+        {activePage === "dashboard" && projectLoad === "ready" && (
+          <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
             <div className="welcome-section">
               <div>
                 <h1>Welcome to MediaPrep Studio</h1>
@@ -923,14 +973,14 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               </div>
               <span>{projects.length} projects</span>
             </div>
-            {projects.length ? projectCards(projects.slice(0,3)) : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
+            {projects.length ? <ProjectCards items={projects.slice(0,3)} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject}/> : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
           </section>
         )}
-        {user && activePage === "projects" && <section className="dashboard">
+        {user && activePage === "projects" && projectLoad === "ready" && <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
           <div className="welcome-section"><div><h1>{currentProject ? currentProject.name : 'My Projects'}</h1><p>{currentProject ? currentProject.description : 'Manage and organize your image preparation projects.'}</p></div><button className="primary-button" onClick={newProject}>+ New Project</button></div>
-          {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
+          {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" maxLength={2000} value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
           <div className="section-heading"><button className="secondary-button" onClick={()=>setProjectId(null)}>Back to Projects</button><span>{currentProject.assets.length} images</span></div>
-          <div className="preparation-panel" style={{marginBottom:24}}><h3>Add Images</h3><p>Upload original JPG, PNG or WebP images.</p><input type="file" aria-label="Add project images" multiple accept="image/jpeg,image/png,image/webp" onChange={addProjectImages}/></div>
+          <div className="preparation-panel" style={{marginBottom:24}}><h3>Add Images</h3><p>Upload original JPG, PNG or WebP images. Images are temporary in this integration stage.</p><input type="file" aria-label="Add project images" multiple accept="image/jpeg,image/png,image/webp" onChange={addProjectImages}/></div>
           {!currentProject.assets.length && <div className="empty-state"><h3>No images yet</h3><p>Add images to start preparing them.</p></div>}
           {currentProject.assets.length > 0 && <div className="batch-toolbar">
             <div className="batch-selection-actions"><button className="secondary-button" disabled={selectedAssets.length === currentProject.assets.length} onClick={()=>selectAssets(currentProject.assets.map(a=>a.id))}>Select All</button><button className="secondary-button" disabled={!selectedAssets.length} onClick={()=>selectAssets([])}>Deselect All</button></div>
@@ -938,7 +988,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <button className="primary-button" disabled={!selectedAssets.length || !profiles.length} onClick={()=>setBatch({ids:selectedAssets.map(a=>a.id),profileId:String(profiles[0].id),mode:'fit',lowres:'skip',phase:'setup',results:[]})}>Batch Process</button>
           </div>}
           <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this image and its processed versions?'))return;releaseAsset(a);if(sourceAsset?.assetId===a.id)setSourceAsset(null);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.filter(x=>x.id!==a.id)}:p));}}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} style={{width:'100%',maxHeight:160,objectFit:'contain'}}/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
-          </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? projectCards(projects) : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
+          </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? <ProjectCards items={projects} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject}/> : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
         </section>}
         {token && profileLoad !== "ready" && <section className="dashboard"><p role="status">{profileLoad === "loading" ? "Loading saved profiles…" : profileError}</p>{profileLoad === "error" && <button className="secondary-button" onClick={() => { setProfileError(""); setProfileLoad("loading"); setProfileRetry(n => n + 1); }}>Retry loading profiles</button>}</section>}
         {activePage === "profiles" && profileLoad === "ready" && (

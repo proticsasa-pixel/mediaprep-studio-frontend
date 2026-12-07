@@ -1,4 +1,3 @@
-
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   "http://127.0.0.1:5000/api"
@@ -111,4 +110,10 @@ export const profilesApi = {
   saveProfile: (token, id, body) => apiRequest(id ? `/profiles/${id}` : "/profiles", { token, method: id ? "PUT" : "POST", body }),
   deleteProfile: (token, id) => apiRequest(`/profiles/${id}`, { token, method: "DELETE" }),
   duplicate: (token, id) => apiRequest(`/profiles/${id}/duplicate`, { token, method: "POST" }),
+};
+
+export const projectsApi = {
+  list: token => apiRequest("/projects", { token }),
+  save: (token, id, body) => apiRequest(id ? `/projects/${id}` : "/projects", { token, method: id ? "PUT" : "POST", body }),
+  remove: (token, id) => apiRequest(`/projects/${id}`, { token, method: "DELETE" }),
 };
