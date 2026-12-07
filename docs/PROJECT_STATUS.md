@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 7, 2026  
-**Current priority:** Decide whether Entire Profile Group processing fits the deadline; prioritize regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Current priority:** Add default IZZI profiles when official specifications are available; complete full-stack regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -699,3 +699,57 @@ December 7, 2026
 - If Entire Profile Group is approved, obtain the latest `frontend/src/App.jsx` and `frontend/src/App.css` (and `src/api.js` if needed).
 - Preserve existing single-profile and batch processing, authentication and persistence behavior.
 - Continue with complete replacement files, one observable test at a time, lint, build, commit, push and documentation updates.
+
+## Progress Update – Entire Profile Group Processing and Preparation UX
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Added Single Profile and Entire Profile Group preparation scopes. Group processing generates one output per profile from one original image, reusing the batch processing and review workflow.
+- Supports Crop/Fit, low-resolution handling, individual crop adjustments, ZIP export and saving results to the originating project when authenticated.
+- Verified Social Media group processing with seven profiles in the authenticated test account, including individual crop positioning, zoom, applied result preview and ZIP containing seven outputs.
+- Verified Save All to Project and persistence of all seven versions under the correct original after browser refresh.
+- Improved Preparation scope label spacing and styling; visual correction confirmed in browser.
+- Added contextual Back to Project navigation from group review. Verified direct return to the originating project after saving.
+- Regression checks passed for Single Profile Crop and two-original Batch Processing in Fit mode.
+- Guest Social Media group processing produced six outputs; downloaded ZIP contained all six.
+- ESLint passed without reported errors.
+- Production build passed: Vite 8.4.0, 2210 modules, 230 ms; CSS 20.78 kB, JavaScript 405.30 kB (uncompressed).
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `b5b28c4` — Add profile group processing and refine preparation interface
+- Changed files: `src/App.jsx`, `src/App.css`.
+- Successfully pushed to GitHub (`e57bee8..b5b28c4`).
+- Previous documentation checkpoint: `e57bee8`.
+- Backend checkpoint: `6530d0b` (unchanged during this stage).
+
+### Current Status and Remaining Limitations
+- Core full-stack MVP and optional Entire Profile Group functionality are implemented and have passed the reported local manual tests.
+- Group review cancellation with unsaved results, empty groups, low-resolution skip, partial failures, retry and duplicate-save prevention remain to be verified separately.
+- Guest absence of project-saving controls and broader ownership/account isolation require final regression checks.
+- The latest regression checks for Single Profile and multi-original Batch Processing covered output generation, not every save/download/delete path.
+- Responsive layout, accessibility, remaining dialog paths and earlier backend limitations remain applicable. Production deployment and persistent production storage are not yet verified.
+
+### Agreed IZZI Default Profiles
+- Add predefined IZZI profiles for every user, analogous to Social Media, rather than requiring manual creation in each account.
+- Official IZZI dimensions, formats and other specifications are still pending. Do not invent them.
+- Inspect existing backend default-profile creation and frontend guest presets before implementation.
+- Seed defaults for new registrations, provide an idempotent backfill for existing accounts without duplicate profiles or loss of custom data, and include the same defaults in Guest mode.
+- Preserve existing user profiles and groups. Confirm any policy for renamed/deleted defaults and editing before implementing backfill.
+- Verify new account, existing account, repeated backfill and Guest behavior, then commit and push affected repositories.
+
+### Next Development Phase
+1. Obtain official IZZI specifications and implement default profiles as agreed; if specifications are unavailable, proceed with regression testing without blocking deployment preparation.
+2. Complete prioritized full-stack regression tests and fix blocking defects, including authentication, ownership, persistence, group/batch error handling and contextual navigation.
+3. Deploy frontend, Flask API and PostgreSQL with production configuration and persistent image storage; verify deployed functionality.
+4. Complete README documentation and presentation for submission.
+
+### Resume Instructions
+- Save, commit and push this documentation update first.
+- Next planned task: default IZZI profiles, subject to receipt of official specifications.
+- Obtain current backend default-profile implementation and latest frontend `src/App.jsx` before editing; inspect migration/backfill requirements.
+- Keep the existing design and working functionality; avoid unrelated feature expansion before submission.
+- Continue with complete replacement files where practical, one observable test at a time, lint/build and relevant backend checks, commit, push and documentation updates.
+- Keep Flask and Vite in separate terminals; use terminal 3 for frontend verification and Git commands.
