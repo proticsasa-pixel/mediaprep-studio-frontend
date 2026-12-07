@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import Cropper from "react-easy-crop";
 import "react-easy-crop/react-easy-crop.css";
 import "./App.css";
-import { authApi, profilesApi, projectsApi, assetsApi } from "./api";
+import { authApi, profilesApi, projectsApi, assetsApi, versionsApi } from "./api";
 
 import {
   ArrowLeft,
@@ -178,7 +178,7 @@ function ProjectUpload({ onUpload, busy }) {
   const [dragging, setDragging] = useState(false);
   return <div className="preparation-panel project-add-panel">
     <h3>Add Images</h3>
-    <p>Originals are saved to your account. Newly processed versions are temporary until the next integration stage.</p>
+    <p>Originals and saved processed versions are stored in your account.</p>
     <div className={`upload-area project-dropzone${dragging ? ' is-dragging' : ''}`}
       onDragOver={e => { e.preventDefault(); if (!busy) { e.dataTransfer.dropEffect = 'copy'; setDragging(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
@@ -331,17 +331,33 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const selectedAssets = currentProject?.assets.filter(a => (batchSelection[currentProject.id] || []).includes(a.id)) || [];
   const selectAssets = ids => setBatchSelection(prev => ({...prev, [projectId]: ids}));
   const closeBatch = () => {
-    if (batchBusy || zipBusy) return;
-    if (!batch?.saved && batch?.results.some(r => r.blob) && !window.confirm("Discard unsaved batch results?")) return;
+    if (batchBusy || zipBusy || projectLock.current) return;
+    if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId) && !window.confirm("Discard unsaved batch results?")) return;
     setZipError('');
     batch?.results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
     setBatch(null);
   };
   const saveBatch = () => {
-    if (!currentProject || batch.saved || zipBusy) return;
-    const versions = new Map(batch.results.filter(r => r.blob).map(r => [r.assetId, {...r, id:crypto.randomUUID(), url:makeUrl(r.blob)}]));
-    setProjects(prev => prev.map(p => p.id === currentProject.id ? {...p, assets:p.assets.map(a => versions.has(a.id) ? {...a, versions:[...a.versions, versions.get(a.id)]} : a)} : p));
-    setBatch(prev => ({...prev, saved:true}));
+    if (!currentProject || batch.saved || zipBusy || projectLock.current) return;
+    const pid = currentProject.id;
+    return projectMutation(async () => {
+      const failures = [];
+      for (const r of batch.results.filter(r => r.blob && !r.savedId)) {
+        if (!mounted.current) return;
+        try {
+          const {version} = await versionsApi.upload(token, r.assetId, r.blob, r.name);
+          if (!mounted.current) return;
+          appendVersion(pid, r.assetId, version, r.blob);
+          setBatch(prev => ({...prev, results:prev.results.map(x => x.assetId === r.assetId ? {...x, savedId:version.id} : x)}));
+        } catch (error) {
+          if (error.status === 401) throw error;
+          failures.push(`${r.name}: ${error.message}`);
+        }
+      }
+      if (!mounted.current) return;
+      if (failures.length) setProjectError(failures.join(' • '));
+      else setBatch(prev => ({...prev, saved:true}));
+    });
   };
   const downloadBatch = async () => {
     if (zipBusy) return;
@@ -500,15 +516,32 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     handleImageSelect({target:{files:[a.file],value:''}});
     setSourceAsset({projectId:p.id, assetId:a.id}); setActivePage('image-preparation');
   };
+  const appendVersion = (pid, aid, metadata, blob) => {
+    const version = {...metadata, blob, url:makeUrl(blob), persisted:true};
+    setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
+  };
   const saveVersion = () => {
-    if (!preparedImage?.blob || !sourceAsset) return;
+    if (!preparedImage?.blob || !sourceAsset || projectLock.current) return;
     const {projectId:pid, assetId:aid} = sourceAsset;
     if (!projects.some(p => p.id === pid && p.assets.some(a => a.id === aid))) return;
-    const version = {...preparedImage, id:crypto.randomUUID(), url:makeUrl(preparedImage.blob)};
-    setProjects(prev => prev.map(p => p.id === pid ? {...p, assets:p.assets.map(a => a.id === aid ? {...a, versions:[...a.versions,version]} : a)} : p));
-    handleRemoveImage(); setProjectId(pid); setActivePage('projects');
+    return projectMutation(async () => {
+      const {version} = await versionsApi.upload(token, aid, preparedImage.blob, preparedImage.name);
+      if (!mounted.current) return;
+      appendVersion(pid, aid, version, preparedImage.blob);
+      handleRemoveImage(); setProjectId(pid); setActivePage('projects');
+    });
   };
-
+  const deleteVersion = (p, a, v) => {
+    if (projectLock.current || !window.confirm('Delete this processed version?')) return;
+    return projectMutation(async () => {
+      const result = await versionsApi.remove(token, v.id);
+      if (!mounted.current) return;
+      URL.revokeObjectURL(v.url);
+      ownedUrls.current.delete(v.url);
+      setProjects(prev => prev.map(x => x.id === p.id ? {...x, assets:x.assets.map(y => y.id === a.id ? {...y, versions:y.versions.filter(z => z.id !== v.id)} : y)} : x));
+      if (result?.warning) setProjectError(String(result.warning));
+    });
+  };
 
   const handleImageSelect = (event) => {
     const file = event.target.files[0];
@@ -987,7 +1020,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               <p>Manage your MediaPrep Studio account.</p></div>
             </div>
             <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
-              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles, projects and original images are saved to your account. Newly processed versions remain temporary until the next integration stage." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
+              <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles, projects, original images and saved processed versions are stored in your account." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
               {(activePage === "account" || activePage === "settings") ? <>
                 <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
                 <p style={{margin:0}}>{user ? `${user.name} · ${user.email}` : "Not signed in"}</p>
@@ -1014,7 +1047,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
         {token && ["dashboard", "projects"].includes(activePage) && projectLoad !== "ready" && <section className="dashboard"><p role="status">{projectLoad === "loading" ? "Loading saved projects…" : projectError}</p>{projectLoad === "error" && <button className="secondary-button" onClick={() => {setProjectError(""); setProjectLoad("loading"); setProjectRetry(n => n + 1);}}>Retry loading projects</button>}</section>}
         {projectBusy && <section className="dashboard"><p role="status">Saving changes…</p></section>}
-        {projectLoad === "ready" && projectError && ["dashboard", "projects"].includes(activePage) && <section className="dashboard"><p role="alert">{projectError}</p></section>}
+        {projectLoad === "ready" && projectError && ["dashboard", "projects", "image-preparation"].includes(activePage) && <section className="dashboard"><p role="alert">{projectError}</p></section>}
         {activePage === "dashboard" && projectLoad === "ready" && (
           <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
             <div className="welcome-section">
@@ -1079,7 +1112,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <span>{selectedAssets.length} selected</span>
             <button className="primary-button" disabled={!selectedAssets.length || !profiles.length} onClick={()=>setBatch({ids:selectedAssets.map(a=>a.id),profileId:String(profiles[0].id),mode:'fit',lowres:'skip',phase:'setup',results:[]})}>Batch Process</button>
           </div>}
-          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image project-original-preview"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>deleteAsset(currentProject,a)}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} className="project-version-preview"/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB · {v.persisted ? "Saved" : "Temporary"}</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" disabled={v.persisted} title={v.persisted ? 'Persistent version deletion will be enabled in the next integration stage.' : undefined} onClick={()=>{if(!window.confirm('Delete this processed version?'))return;URL.revokeObjectURL(v.url);setProjects(prev=>prev.map(p=>p.id===currentProject.id?{...p,assets:p.assets.map(x=>x.id===a.id?{...x,versions:x.versions.filter(y=>y.id!==v.id)}:x)}:p));}}>Delete</button></div></div>)}</div></article>)}</div>
+          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image project-original-preview"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>deleteAsset(currentProject,a)}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} className="project-version-preview"/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB · {v.persisted ? "Saved" : "Temporary"}</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>deleteVersion(currentProject,a,v)}>Delete</button></div></div>)}</div></article>)}</div>
           </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? <ProjectCards items={projects} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
         </section>}
         {token && profileLoad !== "ready" && <section className="dashboard"><p role="status">{profileLoad === "loading" ? "Loading saved profiles…" : profileError}</p>{profileLoad === "error" && <button className="secondary-button" onClick={() => { setProfileError(""); setProfileLoad("loading"); setProfileRetry(n => n + 1); }}>Retry loading profiles</button>}</section>}
@@ -1356,7 +1389,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         )}
 
         {activePage === "image-preparation" && (
-          <section className="dashboard">
+          <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
             {sourceAsset && <button className="secondary-button back-project" disabled={isPreparing} onClick={backToProject}>← Back to Project</button>}
             <div className="welcome-section">
               <div>
@@ -1651,7 +1684,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
             <progress max={batch.total || 1} value={batch.results.length}/>
             <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p>
-            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : "Temporary preview. Results are not saved to the project yet."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.assetId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{r.name}</h3><p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}</p><button className="secondary-button" disabled={batch.saved || zipBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={batch.saved || zipBusy || !batch.results.some(r=>r.blob)} onClick={saveBatch}>{batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={zipBusy} onClick={closeBatch}>← Back to Project</button></div></>}
+            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : "Unsaved results remain temporary. Saved results are stored in your project."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.assetId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{r.name}</h3><p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>← Back to Project</button></div></>}
           </>}
         </section></div>}
 </main>

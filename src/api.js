@@ -128,3 +128,12 @@ export const assetsApi = {
   remove: (token, id) => apiRequest(`/assets/${id}`, {token, method:"DELETE"}),
   versionFile: (token, id, signal) => apiRequest(`/versions/${id}/file`, {token, signal, responseType:"blob"}),
 };
+
+export const versionsApi = {
+  upload: (token, assetId, blob, name) => {
+    const body = new FormData();
+    body.append("file", blob, name);
+    return apiRequest(`/assets/${assetId}/versions`, {token, method:"POST", body});
+  },
+  remove: (token, id) => apiRequest(`/versions/${id}`, {token, method:"DELETE"}),
+};
