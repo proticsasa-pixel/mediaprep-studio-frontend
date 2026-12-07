@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
-**Last updated:** December 4, 2026  
-**Current priority:** Complete the frontend as quickly as possible.
+**Last updated:** December 7, 2026  
+**Current priority:** Complete full-stack integration. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -416,3 +416,49 @@ December 6, 2026
 - Implement integration in defined stages.
 - Test each integration stage.
 - Commit and push each successfully tested milestone.
+
+
+## Progress Update – Frontend Authentication Integration
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Centralized frontend API service in `src/api.js`, with JSON, multipart and binary response support and configurable `VITE_API_URL`.
+- Connected registration, login, session verification and logout to Flask API.
+- JWT session stored in sessionStorage; backend access token lifetime is 60 minutes.
+- Registration and automatic login, display of user name, session restoration after page refresh, logout, guest access restriction for My Projects and subsequent login manually verified.
+- ESLint passed; production build passed after API service was placed in `src/`.
+- PostgreSQL, Flask and Vite running locally; `/api/health` confirmed database connection.
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `094b884` — Integrate frontend authentication with Flask API
+- Successfully pushed to GitHub.
+- Backend checkpoint: `6530d0b`.
+- Both repositories are public and their links have been sent to the instructor.
+
+### Agreed Guest and Account Behavior
+- Guests may prepare, crop, fit, resize and download images without persistent storage.
+- Authenticated users have access to projects, batch processing and persistent profiles and images once integration is completed.
+- Guest and authenticated workspace data must remain separate.
+
+### Current Limitations
+- Profiles, projects, original images and processed versions are not yet connected to persistent storage in the frontend.
+- Authentication tests are manual; full-stack ownership and error-path regression tests remain pending.
+- Existing backend limitations listed above remain applicable.
+
+### Next Development Phase
+1. Integrate profile groups and image profiles with the API, including CRUD, duplication, UUID identifiers and persistence after refresh.
+2. Integrate projects and original image uploads.
+3. Integrate processed versions and batch persistence.
+4. Verify dashboard statistics and guest/account isolation.
+5. Complete full-stack testing, deployment, README and presentation.
+
+### Resume Instructions
+- Local project root: `/Users/ga-12/code/ga/My Projects/MediaPrepStudio`.
+- PostgreSQL: port 5432; Flask: `http://127.0.0.1:5000`; Vite: `http://localhost:5173`.
+- Keep backend and frontend running in separate terminals; use a third terminal in frontend for Git, lint and build commands.
+- Obtain the current `src/App.jsx` and `src/api.js` before modifying integration code.
+- Preserve existing UI and image-processing functionality. Deliver complete replacement files, test in defined stages, commit and push after successful tests, and update this document.
+- Next task after saving this documentation: profile group and profile API integration.
