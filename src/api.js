@@ -117,3 +117,14 @@ export const projectsApi = {
   save: (token, id, body) => apiRequest(id ? `/projects/${id}` : "/projects", { token, method: id ? "PUT" : "POST", body }),
   remove: (token, id) => apiRequest(`/projects/${id}`, { token, method: "DELETE" }),
 };
+export const assetsApi = {
+  list: (token, projectId, signal) => apiRequest(`/projects/${projectId}/assets`, {token, signal}),
+  upload: (token, projectId, file) => {
+    const body = new FormData();
+    body.append("file", file);
+    return apiRequest(`/projects/${projectId}/assets`, {token, method:"POST", body});
+  },
+  file: (token, id, signal) => apiRequest(`/assets/${id}/file`, {token, signal, responseType:"blob"}),
+  remove: (token, id) => apiRequest(`/assets/${id}`, {token, method:"DELETE"}),
+  versionFile: (token, id, signal) => apiRequest(`/versions/${id}/file`, {token, signal, responseType:"blob"}),
+};
