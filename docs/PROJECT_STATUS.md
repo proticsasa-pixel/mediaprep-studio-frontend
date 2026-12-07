@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 7, 2026  
-**Current priority:** Complete full-stack integration. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Current priority:** Integrate persistent processed image versions and batch saving. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -560,3 +560,56 @@ December 7, 2026
 - Protected image endpoints require JWT authorization; retrieve binary data through the API and manage object URLs safely rather than putting tokens in image URLs.
 - Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
 - Deliver complete replacement files when practical. Test one observable behavior at a time, run lint and build, commit, push and update this document.
+
+
+## Progress Update – Original Image API Integration and Project UX
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Connected original image upload, protected retrieval and deletion to the Flask API.
+- Creating and renaming projects now returns to the project list.
+- Project cards provide direct multi-image upload; empty project list has a single creation action.
+- Removed redundant New Project action inside project details.
+- Redesigned Add Images with styled Upload Images button and multi-file drag and drop.
+- Project card and original image previews preserve full image proportions without cropping; neutral background and consistent preview height.
+- Applied the same preview principle to processed versions (visual regression test still pending).
+- Improved Back to Projects navigation with a prominent navy button.
+- Manually verified upload from project card and detail, multi-file drag and drop, persistence after refresh, and deletion after refresh.
+- Verified project card thumbnail and original image preview appearance.
+- Verified opening a persisted original in Image Preparation, Crop and Fit processing, batch selection and Fit processing of two originals, and ZIP export containing both outputs.
+- ESLint passed without errors; production build passed (Vite 8.4.0, 2210 modules, 235 ms).
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `ce8a509` — Integrate persistent original images and refine project interface
+- Successfully pushed to GitHub.
+- Backend checkpoint: `6530d0b`.
+
+### Current Status and Limitations
+- Authentication, profiles, project metadata and original images are integrated with the backend.
+- Processed versions and batch Save All remain temporary frontend data until the next integration stage.
+- Original image persistence was verified through browser refresh, not direct database inspection in this stage.
+- Original download, empty-project thumbnail fallback and thumbnail replacement after deleting the cover were not separately verified in this stage.
+- Batch individual crop adjustment and processed-version preview require regression testing after persistence integration.
+- The test project Original Images Test Updated contains four remaining originals at the last confirmed refresh/deletion checkpoint.
+- Earlier backend limitations remain applicable.
+
+### Next Development Phase
+1. Integrate processed version upload, protected retrieval, download and deletion; connect single-image Save to Project to the existing versions API.
+2. Integrate batch Save All persistence, including partial failure handling and prevention of duplicate saves on retry.
+3. Verify persistence after refresh, individual batch adjustments, ZIP export, processed version deletion and dashboard counts/storage.
+4. Implement reusable accessible custom dialogs for confirmations and warnings.
+5. Implement Entire Profile Group processing only if the deadline permits; do not delay the required MVP.
+6. Verify guest/account isolation, resource ownership, error handling and full-stack regression tests.
+7. Complete deployment with persistent storage, README and presentation.
+
+### Resume Instructions
+- Next task: processed image version API integration.
+- Obtain the latest `frontend/src/App.jsx`, `frontend/src/api.js` and `frontend/src/App.css` before editing.
+- Existing backend routes: GET/POST `/api/assets/<asset_id>/versions` (multipart field `file` for upload), GET/DELETE `/api/versions/<version_id>`, GET `/api/versions/<version_id>/file` for protected binary retrieval.
+- Use JWT-authorized binary requests and managed object URLs; do not put tokens in image URLs.
+- Preserve existing design, Crop/Fit, batch review, guest restrictions and original image persistence.
+- Deliver complete replacement files; test one observable behavior at a time, run lint and build, commit, push and update this document.
+- Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for Git and verification commands.
