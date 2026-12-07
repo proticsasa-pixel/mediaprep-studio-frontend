@@ -508,3 +508,55 @@ December 7, 2026
 - Deliver complete replacement files rather than partial edits when practical.
 - Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
 - Test one observable behavior at a time, then run lint and build, commit, push and update this document.
+
+## Progress Update – My Projects API Integration
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Connected My Projects CRUD to the Flask API using `src/App.jsx` and `src/api.js`.
+- Created a test project and verified persistence after browser refresh.
+- Renamed the test project and verified the updated name after refresh.
+- Deleted the test project from Dashboard and verified its absence from My Projects after refresh.
+- Corrected the React refs lint issue in project card rendering.
+- ESLint passed without errors or warnings.
+- Production build passed: Vite 8.4.0, 2210 modules, 232 ms.
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `083ec1a` — Integrate project CRUD with Flask API
+- Successfully pushed to GitHub.
+- Backend checkpoint: `6530d0b`.
+
+### Current Status and Limitations
+- Authentication, profile groups, image profiles and project metadata are connected to the backend.
+- Original images and processed versions remain temporary frontend data; persistence is not yet integrated.
+- Existing server-side image counts and storage statistics are not yet reflected reliably in the frontend.
+- Project CRUD tests were manual browser tests; direct database inspection and broader ownership regression tests were not performed in this stage.
+- Earlier backend limitations remain applicable.
+
+### Agreed UX Improvements and Feature Requests (Pending)
+- After creating or editing a project, Save Project should return to the project list and show the new or updated card, rather than automatically opening image upload.
+- Add an Upload Images action to project cards, including existing projects, for direct selection of one or more images. Retain Open Project, Edit and Delete actions.
+- Avoid duplicate project creation buttons: show Create your first project in the empty state and + New Project when projects exist. Apply consistently where relevant.
+- Replace native browser alert/confirm dialogs (which show localhost) with reusable, accessible MediaPrep Studio dialogs, including upscaling warnings and destructive actions. Preserve confirmation and cancellation behavior.
+- Add an optional Entire Profile Group processing mode for one original image, alongside Single Profile. Generate one output per profile using its dimensions, format and quality; support Crop/Fit, low-resolution handling, result review, individual crop adjustments, saving to a project when authenticated and ZIP download. Reuse existing processing and batch logic where practical. This feature is conditional on the delivery deadline and must not delay the required full-stack MVP.
+- No changes for these requests have been implemented yet.
+
+### Next Development Phase
+1. Integrate original image upload, protected retrieval, download and deletion with the Flask API. Implement the agreed project card and navigation UX improvements at the same stage.
+2. Integrate processed image version persistence, retrieval, download and deletion.
+3. Integrate batch processing persistence.
+4. Implement reusable custom dialogs.
+5. Implement entire profile group processing if the deadline permits.
+6. Verify dashboard statistics, guest/account isolation, resource ownership and full-stack error handling.
+7. Complete deployment, README and presentation.
+
+### Resume Instructions
+- Next task: original image API integration and project card UX improvements.
+- Obtain current `frontend/src/App.jsx` and `frontend/src/api.js` (and `App.css` if styling changes are needed).
+- Keep existing design, guest restrictions and image-processing functionality.
+- Protected image endpoints require JWT authorization; retrieve binary data through the API and manage object URLs safely rather than putting tokens in image URLs.
+- Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
+- Deliver complete replacement files when practical. Test one observable behavior at a time, run lint and build, commit, push and update this document.
