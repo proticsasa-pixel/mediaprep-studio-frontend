@@ -1212,3 +1212,17 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .project-back-button { display: inline-flex; align-items: center; gap: 8px; background: #173B56; color: #FFFFFF; border: 1px solid #173B56; border-radius: 8px; padding: 12px 18px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .project-back-button:hover { background: #2B526D; }
 .project-back-button:focus-visible { outline: 3px solid #2A8C82; outline-offset: 3px; }
+
+/* MediaPrep Studio dialogs */
+.studio-dialog { box-sizing:border-box; width:min(460px,calc(100% - 32px)); max-height:calc(100dvh - 32px); overflow:auto; border:1px solid #DCE4EA; border-radius:16px; padding:28px; color:#334155; background:#fff; font-family:Arial,sans-serif; box-shadow:0 24px 80px rgba(23,59,86,.28); }
+.studio-dialog::backdrop { background:rgba(23,59,86,.62); }
+.studio-dialog-brand { font-size:10px; font-weight:700; letter-spacing:2px; color:#64748B; margin-bottom:20px; }
+.studio-dialog-symbol { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:#E8F0F5; color:#173B56; font-size:24px; font-weight:700; }
+.studio-dialog-symbol.warning { background:#FFF4D9; color:#875A0A; }
+.studio-dialog-symbol.danger { background:#FDECEC; color:#B54747; }
+.studio-dialog h2 { color:#173B56; font-size:21px; margin:16px 0 10px; }
+.studio-dialog p { font-size:14px; line-height:1.6; color:#526577; overflow-wrap:anywhere; margin:0 0 24px; }
+.studio-dialog-actions { display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+.studio-dialog .studio-danger-button { background:#B54747; box-shadow:none; }
+.studio-dialog .studio-danger-button:hover { background:#963737; }
+.studio-dialog button:focus-visible { outline:3px solid #173B56; outline-offset:3px; }

@@ -200,7 +200,45 @@ function ProjectCards({ items, onOpen, onEdit, onDelete, onUpload }) {
     <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>onOpen(p)}>Open Project</button><label className="secondary-button project-upload-button">Upload Images<input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label={`Upload images to ${p.name}`} onChange={e=>onUpload(e,p.id)}/></label><button className="secondary-button" onClick={()=>onEdit(p)}>Edit</button><button className="secondary-button" onClick={()=>onDelete(p)}>Delete</button></div></div></article>)}</div>;
 }
 
+function StudioDialog({ dialog, onResolve }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const element = ref.current;
+    const previous = document.activeElement;
+    element.showModal();
+    return () => { element.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+  }, []);
+  return <dialog ref={ref} className="studio-dialog" aria-labelledby="studio-dialog-title" aria-describedby="studio-dialog-message" onCancel={event => { event.preventDefault(); onResolve(false); }}>
+    <div className="studio-dialog-brand">MEDIAPREP STUDIO</div>
+    <div className={`studio-dialog-symbol ${dialog.kind}`} aria-hidden="true">{dialog.kind === 'danger' ? '!' : dialog.kind === 'warning' ? '!' : 'i'}</div>
+    <h2 id="studio-dialog-title">{dialog.title}</h2>
+    <p id="studio-dialog-message">{dialog.message}</p>
+    <div className="studio-dialog-actions">
+      {dialog.confirm && <button type="button" className="secondary-button" autoFocus onClick={() => onResolve(false)}>Cancel</button>}
+      <button type="button" className={`primary-button ${dialog.kind === 'danger' ? 'studio-danger-button' : ''}`} autoFocus={!dialog.confirm} onClick={() => onResolve(true)}>{dialog.label}</button>
+    </div>
+  </dialog>;
+}
+
 function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
+  const [dialog, setDialog] = useState(null);
+  const dialogResolver = useRef(null);
+  useEffect(() => () => { dialogResolver.current?.(false); dialogResolver.current = null; }, []);
+  const ask = (message, title, label, kind = 'warning') => new Promise(resolve => {
+    if (dialogResolver.current) { resolve(false); return; }
+    dialogResolver.current = resolve;
+    setDialog({message, title, label, kind, confirm:true});
+  });
+  const notify = message => {
+    if (!dialogResolver.current) setDialog({message, title:'Check your input', label:'OK', kind:'info', confirm:false});
+  };
+  const resolveDialog = answer => {
+    const resolve = dialogResolver.current;
+    dialogResolver.current = null;
+    setDialog(null);
+    resolve?.(answer);
+  };
+
   const ownedUrls = useRef(new Set());
   const mounted = useRef(true);
   useEffect(() => {
@@ -235,7 +273,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     finally { setAuthBusy(false); }
   };
   const logout = async () => {
-    if (authBusy || !window.confirm("Sign out? Temporary workspace changes will be discarded.")) return;
+    if (authBusy || !(await ask("Sign out? Temporary workspace changes will be discarded.", "Sign out", "Sign Out", "warning"))) return;
     setAuthBusy(true); setAuthNotice("");
     try { await onSignOut(); }
     catch (error) { setAuthNotice(error.message); }
@@ -316,7 +354,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const image = await loadImage(editAsset.url);
       const area = editArea.current;
       const scale = batchEdit.mode === 'crop' ? Math.max(editProfile.width/area.width, editProfile.height/area.height) : Math.min(editProfile.width/image.naturalWidth, editProfile.height/image.naturalHeight);
-      if (scale > 1.001 && !window.confirm('This image area requires upscaling. Continue?')) return;
+      if (scale > 1.001 && !(await ask('This image area requires upscaling. Continue?', "Upscaling required", "Continue", "warning"))) return;
       const blob = await renderImage(image, editProfile, batchEdit.mode, area);
       const old = batch.results.find(r => r.assetId === editAsset.id);
       const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[editProfile.format];
@@ -330,9 +368,9 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   };
   const selectedAssets = currentProject?.assets.filter(a => (batchSelection[currentProject.id] || []).includes(a.id)) || [];
   const selectAssets = ids => setBatchSelection(prev => ({...prev, [projectId]: ids}));
-  const closeBatch = () => {
+  const closeBatch = async () => {
     if (batchBusy || zipBusy || projectLock.current) return;
-    if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId) && !window.confirm("Discard unsaved batch results?")) return;
+    if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId) && !(await ask("Discard unsaved batch results?", "Discard batch results", "Discard", "warning"))) return;
     setZipError('');
     batch?.results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
     setBatch(null);
@@ -381,9 +419,9 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     } catch { setZipError('Could not create ZIP. Please try again.'); }
     finally { setZipBusy(false); }
   };
-  const backToProject = () => {
+  const backToProject = async () => {
     if (!sourceAsset || isPreparing) return;
-    if (!window.confirm('Return to the project? Unsaved image adjustments will be discarded.')) return;
+    if (!(await ask('Return to the project? Unsaved image adjustments will be discarded.', "Return to project", "Return to Project", "warning"))) return;
     const pid = sourceAsset.projectId;
     handleRemoveImage();
     setProjectId(pid); setProjectForm(null); setActivePage('projects');
@@ -457,8 +495,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     });
   };
   const releaseAsset = a => { URL.revokeObjectURL(a.url); a.versions.forEach(v => URL.revokeObjectURL(v.url)); };
-  const deleteProject = p => {
-    if (projectLock.current || !window.confirm(`Delete ${p.name} and all its images?`)) return;
+  const deleteProject = async p => {
+    if (projectLock.current || !(await ask(`Delete ${p.name} and all its images?`, "Delete project", "Delete", "danger"))) return;
     return projectMutation(async () => {
       const result = await projectsApi.remove(token, p.id);
       if (!mounted.current) return;
@@ -499,8 +537,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       if (failures.length) setProjectError(failures.join(' • '));
     });
   };
-  const deleteAsset = (p, a) => {
-    if (projectLock.current || !window.confirm('Delete this image and its processed versions?')) return;
+  const deleteAsset = async (p, a) => {
+    if (projectLock.current || !(await ask('Delete this image and its processed versions?', "Delete original image", "Delete", "danger"))) return;
     return projectMutation(async () => {
       const result = await assetsApi.remove(token, a.id);
       if (!mounted.current) return;
@@ -531,8 +569,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       handleRemoveImage(); setProjectId(pid); setActivePage('projects');
     });
   };
-  const deleteVersion = (p, a, v) => {
-    if (projectLock.current || !window.confirm('Delete this processed version?')) return;
+  const deleteVersion = async (p, a, v) => {
+    if (projectLock.current || !(await ask('Delete this processed version?', "Delete processed version", "Delete", "danger"))) return;
     return projectMutation(async () => {
       const result = await versionsApi.remove(token, v.id);
       if (!mounted.current) return;
@@ -547,7 +585,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     const file = event.target.files[0];
     if (!file || isPreparing) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
-      alert('Choose a JPG, PNG or WebP image no larger than 20 MB.');
+      notify('Choose a JPG, PNG or WebP image no larger than 20 MB.');
       event.target.value = '';
       return;
     }
@@ -617,7 +655,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const upscale = cropMode === 'crop'
         ? Math.max(selectedProfile.width / croppedAreaPixels.width, selectedProfile.height / croppedAreaPixels.height)
         : Math.min(selectedProfile.width / imageElement.naturalWidth, selectedProfile.height / imageElement.naturalHeight);
-      if (upscale > 1.001 && !window.confirm('The selected image area is smaller than the target dimensions. Enlarging may reduce image quality. Continue?')) return;
+      if (upscale > 1.001 && !(await ask('The selected image area is smaller than the target dimensions. Enlarging may reduce image quality. Continue?', "Upscaling required", "Continue", "warning"))) return;
       const blob = await renderImage(imageElement, selectedProfile, cropMode, croppedAreaPixels);
       if (preparedImage?.url) {
         URL.revokeObjectURL(preparedImage.url);
@@ -730,7 +768,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     event.preventDefault();
     const name = groupForm.name.trim();
     if (!name || groups.some(g => g.name !== groupForm.original && g.name.toLowerCase() === name.toLowerCase())) {
-      alert("Enter a unique group name.");
+      notify("Enter a unique group name.");
       return;
     }
     const group = { name, description: groupForm.description.trim() };
@@ -753,9 +791,9 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     setGroupForm(null);
   };
 
-  const deleteGroup = (name) => {
+  const deleteGroup = async (name) => {
     const count = profiles.filter(p => p.group === name).length;
-    if (!window.confirm(`Delete "${name}" and its ${count} profiles? This cannot be undone.`)) return;
+    if (!(await ask(`Delete "${name}" and its ${count} profiles? This cannot be undone.`, "Delete profile group", "Delete", "danger"))) return;
     if (token) return profileMutation(async () => {
       await profilesApi.deleteGroup(token, groups.find(g => g.name === name).id);
       removeGroupLocally(name);
@@ -791,7 +829,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
   const handleCreateProfile = () => {
     if (!profileForm.name.trim()) {
-      alert("Please enter a profile name.");
+      notify("Please enter a profile name.");
       return;
     }
 
@@ -805,7 +843,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       Number(profileForm.width) > 8192 || Number(profileForm.height) > 8192 ||
       Number(profileForm.width) * Number(profileForm.height) > 32000000
     ) {
-      alert("Enter whole pixel dimensions up to 8192 per side and 32 megapixels total.");
+      notify("Enter whole pixel dimensions up to 8192 per side and 32 megapixels total.");
       return;
     }
 
@@ -892,10 +930,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     setIsCreatingProfile(false);
   };
 
-  const handleDeleteProfile = (profileId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this profile?",
-    );
+  const handleDeleteProfile = async (profileId) => {
+    const confirmed = (await ask("Are you sure you want to delete this profile?", "Delete profile", "Delete", "danger"));
 
     if (!confirmed) {
       return;
@@ -919,6 +955,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
   return (
     <div className="app-layout">
+      {dialog && <StudioDialog dialog={dialog} onResolve={resolveDialog}/>}
       {/* Lijeva navigacija */}
       <aside className="sidebar" inert={profileBusy || projectBusy ? true : undefined}>
         <div className="brand">
@@ -1673,7 +1710,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <div className="cropper-container">{batchEdit.mode==='crop' ? <Cropper image={editAsset.url} crop={batchEdit.crop} zoom={batchEdit.zoom} aspect={editProfile.width/editProfile.height} onCropChange={crop=>setBatchEdit(prev=>prev?{...prev,crop}:prev)} onZoomChange={zoom=>setBatchEdit(prev=>prev?{...prev,zoom}:prev)} onCropComplete={(_,area)=>{editArea.current=area;}}/> : <img className="fit-preview" src={editAsset.url} alt={editAsset.name}/>}</div>
             {batchEdit.mode==='crop' && <div className="zoom-control"><label htmlFor="batch-zoom">Zoom</label><input id="batch-zoom" type="range" min="1" max="3" step="0.01" disabled={editBusy} value={batchEdit.zoom} onChange={e=>setBatchEdit(prev=>({...prev,zoom:Number(e.target.value)}))}/></div>}
             {editError && <p role="alert">{editError}</p>}
-            <div className="form-actions"><button className="primary-button" disabled={editBusy} onClick={applyBatchEdit}>{editBusy?'Preparing…':'Apply Adjustment'}</button><button className="secondary-button" disabled={editBusy} onClick={()=>{if(window.confirm("Discard unapplied adjustments?")) setBatchEdit(null);}}>← Back to Batch Review</button></div>
+            <div className="form-actions"><button className="primary-button" disabled={editBusy} onClick={applyBatchEdit}>{editBusy?'Preparing…':'Apply Adjustment'}</button><button className="secondary-button" disabled={editBusy} onClick={async ()=>{if((await ask("Discard unapplied adjustments?", "Discard adjustments", "Discard", "warning"))) setBatchEdit(null);}}>← Back to Batch Review</button></div>
           </div> : batch.phase === 'setup' ? <div className="profile-form">
             <p>{batch.ids.length} images selected</p>
             <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {p.height}</option>)}</select></div>
