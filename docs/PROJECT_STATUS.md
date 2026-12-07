@@ -462,3 +462,49 @@ December 7, 2026
 - Obtain the current `src/App.jsx` and `src/api.js` before modifying integration code.
 - Preserve existing UI and image-processing functionality. Deliver complete replacement files, test in defined stages, commit and push after successful tests, and update this document.
 - Next task after saving this documentation: profile group and profile API integration.
+
+## Progress Update – Image Profiles API Integration
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Connected profile groups and image profiles to the Flask API through `src/api.js` and `src/App.jsx`.
+- Authenticated users can create, edit, duplicate and delete profiles and create, rename and delete groups.
+- Profile and group persistence after page refresh manually verified.
+- Default Social Media profiles and group counts verified.
+- Database-backed profile selection in Image Preparation verified using a 1000 × 600 px WebP test profile.
+- Crop processing and WebP download successfully tested.
+- Guest workspace does not display the authenticated user's test profile; the profile reappears after login.
+- ESLint passed without errors.
+- Production build passed: Vite 8.4.0, 2210 modules, 226 ms.
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `ee88107` — Integrate image profiles and profile groups with Flask API
+- Successfully pushed to GitHub.
+- Backend checkpoint: `6530d0b`.
+
+### Current Status and Remaining Limitations
+- Authentication and image profile integration completed and manually tested.
+- Projects, original images, processed versions and batch persistence still require frontend API integration.
+- Dashboard statistics must be verified against persistent project data.
+- The integration test profile remains in the test account.
+- Group deletion with populated profiles and broader cross-account regression tests have not been verified in this frontend integration stage.
+- Earlier backend limitations remain applicable; deployment and full-stack regression testing are pending.
+
+### Next Development Phase
+1. Integrate My Projects CRUD and persistence with Flask API.
+2. Integrate original image uploads and protected image retrieval.
+3. Integrate processed image versions, downloads and deletion.
+4. Integrate batch processing persistence.
+5. Verify dashboard statistics, ownership and guest/account isolation.
+6. Complete full-stack testing, deployment, README and presentation.
+
+### Resume Instructions
+- Next task: My Projects API integration.
+- Obtain the latest `frontend/src/App.jsx` and `frontend/src/api.js` before making changes.
+- Keep the existing design, guest restrictions and image-processing functionality.
+- Deliver complete replacement files rather than partial edits when practical.
+- Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
+- Test one observable behavior at a time, then run lint and build, commit, push and update this document.
