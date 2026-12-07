@@ -307,8 +307,9 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const [selectedImage, setSelectedImage] = useState(null);
   const fileInputRef = useRef(null);
   const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [preparationScope, setPreparationScope] = useState("single");
   const selectedProfile = profiles.find(
-    (profile) => String(profile.id) === selectedProfileId,
+    (profile) => preparationScope === "single" && String(profile.id) === selectedProfileId,
   );
 
   const [cropMode, setCropMode] = useState("crop");
@@ -339,12 +340,15 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
   const editArea = useRef(null);
-  const editProfile = profiles.find(p => String(p.id) === String(batch?.profileId));
-  const editAsset = currentProject?.assets.find(a => a.id === batchEdit?.assetId);
+  const editProfile = profiles.find(p => String(p.id) === String(batchEdit?.profileId || batch?.profileId));
+  const editAsset = batch?.groupMode ? batch.source : currentProject?.assets.find(a => a.id === batchEdit?.assetId);
+  const groupProfiles = batch?.groupMode ? profiles.filter(p => p.group === batch.groupName) : [];
+  const batchProjectId = batch?.groupMode ? batch.projectId : currentProject?.id;
+  const canSaveBatch = Boolean(token && batchProjectId && projects.some(p => p.id === batchProjectId && (!batch?.groupMode || p.assets.some(a => a.id === batch.source.id))));
   const openBatchEdit = r => {
     editArea.current = null;
     setEditError('');
-    setBatchEdit({assetId:r.assetId, mode:r.mode || batch.mode, crop:r.crop || {x:0,y:0}, zoom:r.zoom || 1});
+    setBatchEdit({resultId:r.resultId, profileId:r.profileId, assetId:r.assetId, mode:r.mode || batch.mode, crop:r.crop || {x:0,y:0}, zoom:r.zoom || 1});
   };
   const applyBatchEdit = async () => {
     if (!editAsset || !editProfile || editBusy || (batchEdit.mode === 'crop' && !editArea.current)) return;
@@ -356,11 +360,11 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const scale = batchEdit.mode === 'crop' ? Math.max(editProfile.width/area.width, editProfile.height/area.height) : Math.min(editProfile.width/image.naturalWidth, editProfile.height/image.naturalHeight);
       if (scale > 1.001 && !(await ask('This image area requires upscaling. Continue?', "Upscaling required", "Continue", "warning"))) return;
       const blob = await renderImage(image, editProfile, batchEdit.mode, area);
-      const old = batch.results.find(r => r.assetId === editAsset.id);
+      const old = batch.results.find(r => r.resultId === batchEdit.resultId);
       const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[editProfile.format];
-      const result = {assetId:editAsset.id, name:`${editAsset.name.replace(/\.[^/.]+$/, '')}-${editProfile.width}x${editProfile.height}.${ext}`, status:'Processed', blob, url:makeUrl(blob), size:blob.size, type:blob.type, width:editProfile.width, height:editProfile.height, mode:batchEdit.mode, crop:batchEdit.crop, zoom:batchEdit.zoom, adjusted:true};
+      const result = {resultId:old.resultId, profileId:editProfile.id, profileName:editProfile.name, assetId:editAsset.id, name:`${editAsset.name.replace(/\.[^/.]+$/, '')}-${editProfile.width}x${editProfile.height}.${ext}`, status:'Processed', blob, url:makeUrl(blob), size:blob.size, type:blob.type, width:editProfile.width, height:editProfile.height, mode:batchEdit.mode, crop:batchEdit.crop, zoom:batchEdit.zoom, adjusted:true};
       if (old?.url) URL.revokeObjectURL(old.url);
-      setBatch(prev => ({...prev,results:prev.results.map(r => r.assetId === result.assetId ? result : r)}));
+      setBatch(prev => ({...prev,results:prev.results.map(r => r.resultId === result.resultId ? result : r)}));
       setBatchEdit(null);
     } catch {
       setEditError('Could not prepare this image. Please try again.');
@@ -368,16 +372,22 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   };
   const selectedAssets = currentProject?.assets.filter(a => (batchSelection[currentProject.id] || []).includes(a.id)) || [];
   const selectAssets = ids => setBatchSelection(prev => ({...prev, [projectId]: ids}));
-  const closeBatch = async () => {
+  const closeBatch = async (returnToProject = false) => {
     if (batchBusy || zipBusy || projectLock.current) return;
     if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId) && !(await ask("Discard unsaved batch results?", "Discard batch results", "Discard", "warning"))) return;
     setZipError('');
     batch?.results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
     setBatch(null);
+    if (returnToProject === true && batch?.groupMode && canSaveBatch) {
+      handleRemoveImage();
+      setProjectId(batchProjectId);
+      setProjectForm(null);
+      setActivePage('projects');
+    }
   };
   const saveBatch = () => {
-    if (!currentProject || batch.saved || zipBusy || projectLock.current) return;
-    const pid = currentProject.id;
+    if (!canSaveBatch || batch.saved || zipBusy || projectLock.current) return;
+    const pid = batchProjectId;
     return projectMutation(async () => {
       const failures = [];
       for (const r of batch.results.filter(r => r.blob && !r.savedId)) {
@@ -386,7 +396,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
           const {version} = await versionsApi.upload(token, r.assetId, r.blob, r.name);
           if (!mounted.current) return;
           appendVersion(pid, r.assetId, version, r.blob);
-          setBatch(prev => ({...prev, results:prev.results.map(x => x.assetId === r.assetId ? {...x, savedId:version.id} : x)}));
+          setBatch(prev => ({...prev, results:prev.results.map(x => x.resultId === r.resultId ? {...x, savedId:version.id} : x)}));
         } catch (error) {
           if (error.status === 401) throw error;
           failures.push(`${r.name}: ${error.message}`);
@@ -413,7 +423,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const blob = await zip.generateAsync({type:'blob', compression:'STORE'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url; link.download = 'MediaPrep-batch.zip';
+      link.href = url; link.download = batch.groupMode ? 'MediaPrep-profile-group.zip' : 'MediaPrep-batch.zip';
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch { setZipError('Could not create ZIP. Please try again.'); }
@@ -428,13 +438,13 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   };
   const runBatch = async () => {
     const profile = profiles.find(p => String(p.id) === String(batch.profileId));
-    if (!profile || batchBusy) return;
-    const assets = currentProject.assets.filter(a => batch.ids.includes(a.id));
+    if (batchBusy || (batch.groupMode ? !groupProfiles.length : !profile || !currentProject)) return;
+    const jobs = batch.groupMode ? groupProfiles.map(profile => ({asset:batch.source, profile})) : currentProject.assets.filter(a => batch.ids.includes(a.id)).map(asset => ({asset, profile}));
     batchStop.current = false;
     setBatchBusy(true);
-    setBatch(prev => ({...prev, phase:'running', results:[], total:assets.length}));
+    setBatch(prev => ({...prev, phase:'running', results:[], total:jobs.length}));
     try {
-      for (const asset of assets) {
+      for (const {asset, profile} of jobs) {
         if (batchStop.current) break;
         let result;
         try {
@@ -454,6 +464,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         } catch {
           result = {assetId:asset.id,name:asset.name,status:'Failed',reason:'Image could not be processed'};
         }
+        result = {...result, resultId:crypto.randomUUID(), profileId:profile.id, profileName:profile.name};
+        if (!mounted.current) return;
         setBatch(prev => ({...prev,results:[...prev.results,result]}));
         await new Promise(resolve => setTimeout(resolve, 0));
       }
@@ -957,7 +969,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     <div className="app-layout">
       {dialog && <StudioDialog dialog={dialog} onResolve={resolveDialog}/>}
       {/* Lijeva navigacija */}
-      <aside className="sidebar" inert={profileBusy || projectBusy ? true : undefined}>
+      <aside className="sidebar" inert={profileBusy || projectBusy || batch ? true : undefined}>
         <div className="brand">
           <h2>MediaPrep</h2>
           <span>STUDIO</span>
@@ -1039,7 +1051,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
       {/* Glavni dio aplikacije */}
       <main className="main-content">
-        <header className="topbar" inert={profileBusy || projectBusy ? true : undefined}>
+        <header className="topbar" inert={profileBusy || projectBusy || batch ? true : undefined}>
           <div>
             <span className="breadcrumb">Workspace / {({dashboard: "Dashboard", projects: "My Projects", profiles: "Image Profiles", "image-preparation": "Image Preparation", account: "My Account", settings: "Settings", login: "Login", register: "Register"})[activePage]}</span>
           </div>
@@ -1086,7 +1098,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         {projectBusy && <section className="dashboard"><p role="status">Saving changes…</p></section>}
         {projectLoad === "ready" && projectError && ["dashboard", "projects", "image-preparation"].includes(activePage) && <section className="dashboard"><p role="alert">{projectError}</p></section>}
         {activePage === "dashboard" && projectLoad === "ready" && (
-          <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
+          <section className="dashboard" inert={projectBusy || batch ? true : undefined} aria-busy={projectBusy}>
             <div className="welcome-section">
               <div>
                 <h1>Welcome to MediaPrep Studio</h1>
@@ -1138,7 +1150,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             {projects.length ? <ProjectCards items={projects.slice(0,3)} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
           </section>
         )}
-        {user && activePage === "projects" && projectLoad === "ready" && <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
+        {user && activePage === "projects" && projectLoad === "ready" && <section className="dashboard" inert={projectBusy || batch ? true : undefined} aria-busy={projectBusy}>
           <div className="welcome-section"><div><h1>{currentProject ? currentProject.name : 'My Projects'}</h1><p>{currentProject ? currentProject.description : 'Manage and organize your image preparation projects.'}</p></div>{projects.length > 0 && !projectForm && !currentProject && <button className="primary-button" onClick={newProject}>+ New Project</button>}</div>
           {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" maxLength={2000} value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
           <div className="section-heading"><button className="project-back-button" onClick={()=>setProjectId(null)}><ArrowLeft size={17} aria-hidden="true"/> Back to Projects</button><span>{currentProject.assets.length} images</span></div>
@@ -1426,7 +1438,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         )}
 
         {activePage === "image-preparation" && (
-          <section className="dashboard" inert={projectBusy ? true : undefined} aria-busy={projectBusy}>
+          <section className="dashboard" inert={projectBusy || batch ? true : undefined} aria-busy={projectBusy}>
             {sourceAsset && <button className="secondary-button back-project" disabled={isPreparing} onClick={backToProject}>← Back to Project</button>}
             <div className="welcome-section">
               <div>
@@ -1598,7 +1610,12 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               <div className="preparation-sidebar">
                 <div className="preparation-panel">
                   <h3>Profile Selection</h3>
-                  <p>Choose a profile for image preparation.</p>
+                  <p>Choose a profile or prepare every profile in a group.</p>
+                  <label className="preparation-scope-label" htmlFor="preparation-scope">Preparation scope</label>
+                  <select id="preparation-scope" className="preparation-select" value={preparationScope} disabled={isPreparing} onChange={e=>{clearPreparedImage();setCroppedAreaPixels(null);setCrop({x:0,y:0});setZoom(1);setPreparationScope(e.target.value);}}>
+                    <option value="single">Single Profile</option><option value="group">Entire Profile Group</option>
+                  </select>
+                  {preparationScope === "single" && <div style={{marginTop:12}}>
 
                   <select
                     className="preparation-select"
@@ -1614,10 +1631,10 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                         {profile.group} – {profile.name}
                       </option>
                     ))}
-                  </select>
+                  </select></div>}
                 </div>
 
-                <div className="preparation-panel">
+                {preparationScope === "single" && <div className="preparation-panel">
                   <h3>Preparation Settings</h3>
                   <p>Selected profile specifications.</p>
 
@@ -1648,14 +1665,14 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                       {selectedProfile ? (selectedProfile.format === "PNG" ? "Lossless" : `${selectedProfile.quality}%`) : "—"}
                     </strong>
                   </div>
-                </div>
+                </div>}
 
                 <button
                   className="primary-button"
-                  onClick={handlePrepareImage}
-                  disabled={!selectedImage || !selectedProfile || isPreparing}
+                  onClick={preparationScope === "single" ? handlePrepareImage : ()=>{setProjectError('');setZipError('');setBatch({groupMode:true,groupName:groups.find(g=>profiles.some(p=>p.group===g.name))?.name || '',source:{...selectedImage,id:sourceAsset?.assetId || 'local'},projectId:sourceAsset?.projectId,mode:'fit',lowres:'skip',phase:'setup',results:[]});}}
+                  disabled={!selectedImage || (preparationScope === "single" ? !selectedProfile : !profiles.length) || isPreparing}
                 >
-                  {isPreparing ? "Preparing..." : "Prepare Image"}
+                  {isPreparing ? "Preparing..." : preparationScope === "group" ? "Prepare Profile Group" : "Prepare Image"}
                 </button>
                 {preparationError && (
                   <p className="preparation-error">{preparationError}</p>
@@ -1703,7 +1720,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
           </section>
         )}
               {batch && <div className="batch-overlay"><section className="batch-dialog preparation-panel" role="dialog" aria-modal="true" aria-labelledby="batch-title">
-          <h3 id="batch-title">Batch Image Preparation</h3>
+          <h3 id="batch-title">{batch.groupMode ? "Entire Profile Group" : "Batch Image Preparation"}</h3>
           {batchEdit && editAsset && editProfile ? <div className="batch-editor">
             <h4>{editAsset.name}</h4><p>{editProfile.name} · {editProfile.width} × {editProfile.height} px</p>
             <div className="crop-mode-buttons">{['crop','fit'].map(mode => <button key={mode} disabled={editBusy} className={batchEdit.mode===mode?'active':''} onClick={()=>{editArea.current=null;setBatchEdit(prev=>({...prev,mode,crop:{x:0,y:0},zoom:1}));}}>{mode==='crop'?'Crop':'Fit'}</button>)}</div>
@@ -1712,16 +1729,16 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             {editError && <p role="alert">{editError}</p>}
             <div className="form-actions"><button className="primary-button" disabled={editBusy} onClick={applyBatchEdit}>{editBusy?'Preparing…':'Apply Adjustment'}</button><button className="secondary-button" disabled={editBusy} onClick={async ()=>{if((await ask("Discard unapplied adjustments?", "Discard adjustments", "Discard", "warning"))) setBatchEdit(null);}}>← Back to Batch Review</button></div>
           </div> : batch.phase === 'setup' ? <div className="profile-form">
-            <p>{batch.ids.length} images selected</p>
-            <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {p.height}</option>)}</select></div>
+            <p>{batch.groupMode ? batch.source.name : `${batch.ids.length} images selected`}</p>
+            {batch.groupMode ? <div className="form-group"><label htmlFor="batch-group">Profile Group</label><select id="batch-group" value={batch.groupName} onChange={e=>setBatch({...batch,groupName:e.target.value})}>{groups.map(g=><option key={g.name} value={g.name}>{g.name} ({profiles.filter(p=>p.group===g.name).length})</option>)}</select><p>{groupProfiles.length ? groupProfiles.map(p=>`${p.name} — ${p.width} × ${p.height} · ${p.format}`).join(' • ') : 'This group has no profiles yet.'}</p></div> : <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {p.height}</option>)}</select></div>}
             <div className="form-group"><label htmlFor="batch-mode">Processing Mode</label><select id="batch-mode" value={batch.mode} onChange={e=>setBatch({...batch,mode:e.target.value})}><option value="fit">Fit — preserve entire image</option><option value="crop">Crop — automatic center crop</option></select></div>
             <div className="form-group"><label htmlFor="batch-lowres">Low-resolution images</label><select id="batch-lowres" value={batch.lowres} onChange={e=>setBatch({...batch,lowres:e.target.value})}><option value="skip">Skip and report</option><option value="allow">Allow upscaling</option></select></div>
-            <div className="form-actions"><button className="primary-button" onClick={runBatch}>Process Selected Images</button><button className="secondary-button" onClick={closeBatch}>Cancel</button></div>
+            <div className="form-actions"><button className="primary-button" disabled={batch.groupMode && !groupProfiles.length} onClick={runBatch}>{batch.groupMode ? "Process Profile Group" : "Process Selected Images"}</button><button className="secondary-button" onClick={closeBatch}>Cancel</button></div>
           </div> : <>
             <p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
             <progress max={batch.total || 1} value={batch.results.length}/>
             <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p>
-            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : "Unsaved results remain temporary. Saved results are stored in your project."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.assetId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{r.name}</h3><p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>← Back to Project</button></div></>}
+            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : canSaveBatch ? "Unsaved results remain temporary. Saved results are stored in your project." : "Download your results as ZIP. To save to a project, start from an original image in My Projects."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.resultId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{batch.groupMode ? r.profileName : r.name}</h3>{batch.groupMode && <p>{r.name}</p>}<p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={!canSaveBatch || batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>{batch.groupMode ? "← Back to Image Preparation" : "← Back to Project"}</button>{batch.groupMode && canSaveBatch && <button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch(true)}><ArrowLeft size={17} aria-hidden="true"/> Back to Project</button>}</div></>}
           </>}
         </section></div>}
 </main>

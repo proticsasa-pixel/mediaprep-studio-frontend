@@ -1226,3 +1226,17 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .studio-dialog .studio-danger-button { background:#B54747; box-shadow:none; }
 .studio-dialog .studio-danger-button:hover { background:#963737; }
 .studio-dialog button:focus-visible { outline:3px solid #173B56; outline-offset:3px; }
+
+/* Preparation scope field */
+.preparation-scope-label {
+  display: block;
+  margin-bottom: 12px;
+  color: #173B56;
+  font-size: 14px;
+  font-weight: 600;
+}
+#preparation-scope:focus-visible {
+  outline: 2px solid #2A8C82;
+  outline-offset: 3px;
+}
+.project-back-button:disabled { opacity: .5; cursor: not-allowed; }
