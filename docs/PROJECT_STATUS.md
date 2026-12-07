@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 7, 2026  
-**Current priority:** Integrate persistent processed image versions and batch saving. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Current priority:** Implement reusable custom dialogs, then consider Entire Profile Group processing if the deadline permits; complete regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -613,3 +613,50 @@ December 7, 2026
 - Preserve existing design, Crop/Fit, batch review, guest restrictions and original image persistence.
 - Deliver complete replacement files; test one observable behavior at a time, run lint and build, commit, push and update this document.
 - Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for Git and verification commands.
+
+## Progress Update – Processed Image and Batch Persistence Integration
+
+### Date
+December 7, 2026
+
+### Completed and Tested
+- Connected processed image versions and batch Save All to the Flask API.
+- Verified single-image Crop processing, Save to Project, persistence after browser refresh, download and deletion.
+- Verified deleting a processed version preserves its original and remains effective after refresh.
+- Verified batch Fit processing of two originals, Save All to Project and persistence under the corresponding originals after refresh.
+- Verified Dashboard project, original image, processed image and storage statistics against the visible project state.
+- Verified batch Crop processing, individual image positioning and zoom, application of the adjusted crop and persistence of the adjusted result after saving and refreshing.
+- ESLint passed without reported errors.
+- Production build passed: Vite 8.4.0, 2210 modules, 255 ms.
+
+### Git Checkpoint
+- Frontend branch: main
+- Commit: `bb20e24` — Integrate persistent processed images and batch results with Flask API
+- Changed files: `src/App.jsx`, `src/api.js`.
+- Successfully pushed to GitHub.
+- Backend checkpoint: `6530d0b`.
+
+### Current Status and Remaining Limitations
+- Core full-stack MVP functionality is integrated and has passed the planned local manual integration tests.
+- Authentication, profiles, projects, originals and processed versions use persistent backend data for authenticated users.
+- Batch processing and individual crop adjustments are operational with persistent results.
+- Partial batch upload failures, retry behavior and duplicate-save prevention have not been separately tested in this stage.
+- ZIP export passed in the preceding integration stage; a new ZIP regression test after processed-version integration remains pending.
+- Broader ownership, guest/account isolation, error handling, responsive and accessibility regression tests remain pending.
+- Earlier backend limitations remain applicable. Production deployment and persistent production storage have not yet been verified.
+- Official IZZI specifications remain unconfirmed.
+
+### Next Development Phase
+1. Replace native alert and confirm dialogs with reusable, accessible MediaPrep Studio dialogs, preserving destructive-action confirmations, cancellation and upscaling warnings.
+2. Consider Entire Profile Group processing only if the deadline permits; do not delay the required MVP or deployment.
+3. Complete full-stack regression tests, including batch failure/retry behavior, ZIP export and account isolation.
+4. Deploy frontend, Flask API and PostgreSQL with appropriate production configuration and persistent image storage; verify deployed functionality.
+5. Complete README documentation and presentation for submission.
+
+### Resume Instructions
+- Next task: reusable custom dialogs.
+- Obtain the latest `frontend/src/App.jsx`, `frontend/src/App.css` and, if needed, `frontend/src/api.js` before modifying code.
+- Preserve the existing design and tested full-stack functionality.
+- Deliver complete replacement files when practical; test one observable behavior at a time.
+- Keep Flask and Vite running in separate terminals; use terminal 3 in frontend for commands.
+- Run lint and build, commit, push and update this document after each tested milestone.
