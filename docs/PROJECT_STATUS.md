@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
-**Last updated:** December 7, 2026  
-**Current priority:** Add default IZZI profiles when official specifications are available; complete full-stack regression testing, deployment and submission documentation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Last updated:** December 8, 2026  
+**Current priority:** Complete prioritized final regression checks, production deployment and submission documentation. IZZI integration is implemented, locally tested and pushed. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -753,3 +753,65 @@ December 7, 2026
 - Keep the existing design and working functionality; avoid unrelated feature expansion before submission.
 - Continue with complete replacement files where practical, one observable test at a time, lint/build and relevant backend checks, commit, push and documentation updates.
 - Keep Flask and Vite in separate terminals; use terminal 3 for frontend verification and Git commands.
+
+
+## Progress Update – IZZI Default Profiles and Automatic Height
+
+### Date
+December 8, 2026
+
+### Implemented
+- Added 14 default IZZI profiles based on the supplied image-dimension specification, grouping components with identical dimensions to avoid redundant outputs.
+- Fixed dimensions (px): 776 × 446, 776 × 350, 776 × 320, 500 × 500, 500 × 400, 500 × 350, 500 × 250, 500 × 226, 776 × 378, 495 × 378, 1000 × 574, 600 × 600 and 1650 × 800.
+- Hotspot: 776 × Auto, preserving original aspect ratio. Automatic-height processing does not require Crop/Fit selection.
+- JPG quality 85 for all default IZZI profiles, as agreed with the user; format and quality are application defaults, not requirements stated in the supplied specification.
+- Automatic height is also available when creating or editing custom profiles.
+- Default profiles are available to new registrations, existing accounts after backfill, and guests.
+- Backend changes: `models.py`, `profiles.py` and migration `5aebdcea2992_support_automatic_image_profile_height.py`.
+- Frontend changes: `src/App.jsx`; no API service or CSS changes in this milestone.
+
+### Database Migration and Backfill
+- Created a local PostgreSQL backup before migration (`mediaprep_before_izzi.dump`, outside the two repositories); restore has not been tested. Keep this backup private.
+- Applied migration `5aebdcea2992` successfully, allowing nullable image profile height. Previous revision: `cdea94a7b138`.
+- Ran `flask --app app profiles seed-izzi`: 42 profiles added. Repeated command: zero profiles added.
+- Backend health endpoint confirmed database connectivity.
+- For deployment, apply migrations before using the new profile schema. Run the backfill if existing accounts need defaults. Verify behavior for renamed or deliberately deleted defaults before repeating backfill in production.
+- Downgrade to non-nullable height requires handling existing automatic-height profiles first.
+
+### Completed Manual Tests
+- Existing account displays 14 IZZI profiles.
+- Single automatic-height processing verified for horizontal and vertical originals; upscaling warning and continuation verified for a smaller source.
+- Entire IZZI Profile Group produced 14 outputs; ZIP extraction contained all 14 JPG files.
+- Group Fit processing from a project original, Save All to Project, Back to Project and persistence of all 14 versions after browser refresh verified.
+- Guest workspace displays 14 IZZI profiles and successfully processes a single automatic-height image.
+- New test account registration automatically creates 14 IZZI profiles.
+- Custom automatic-height profile created at width 800, edited to 1000, duplicated, both profiles retained after refresh, and duplicate deleted while original remained.
+- Standard Instagram Square Post Crop regression produced 1080 × 1080 px.
+- Batch Processing of two originals using 776 × Auto produced width 776 with proportional heights.
+- ESLint passed without reported errors.
+- Production build passed: Vite 8.4.0, 2210 modules, 252 ms; CSS 20.78 kB, JavaScript 407.29 kB (uncompressed).
+
+### Git Checkpoint
+- Frontend `main`: `0f2ad2a` — Add IZZI profiles and automatic height image processing; pushed successfully (`884d04a..0f2ad2a`).
+- Backend `main`: `634db86` — Add default IZZI profiles and support automatic image height; pushed successfully (`6530d0b..634db86`).
+- Previous documentation checkpoint: `884d04a`.
+
+### Current Status and Remaining Limitations
+- Core full-stack MVP, group processing and IZZI integration are implemented and have passed the reported local manual tests.
+- Tests do not establish exhaustive coverage. Actual exported pixel dimensions were not independently inspected in this stage; batch automatic-height persistence was not separately retested.
+- Remaining priority checks include account isolation and ownership, failure/retry and duplicate-save behavior, low-resolution skip, unsaved navigation, responsive layout and accessibility. Earlier backend limitations remain applicable.
+- Production deployment, persistent production storage and deployed end-to-end tests remain pending. No production hosting provider has been selected in this checkpoint.
+- Test accounts and the original custom automatic-height test profile remain in the local database; do not migrate test data or credentials to production unnecessarily.
+
+### Next Development Phase
+1. Save, commit and push this documentation update in the frontend repository.
+2. Complete prioritized regression checks and fix blocking defects; avoid unrelated feature expansion.
+3. Configure and deploy Flask API, PostgreSQL, persistent image storage and React frontend, including environment variables, CORS, migrations and production health checks.
+4. Verify deployed registration, authentication, profiles, project persistence, image processing and downloads.
+5. Complete README documentation and submission presentation.
+
+### Resume Instructions
+- Read this latest checkpoint first; earlier sections are historical milestones, not outstanding task lists.
+- Verify Git status and latest commits in both repositories before changes.
+- Continue with complete replacement files when practical, one observable test or terminal command at a time, and commit/push after verified milestones.
+- Keep local Flask and Vite running in separate terminals as needed. Terminal 3 was last in the backend directory; return to frontend for the documentation commit.
