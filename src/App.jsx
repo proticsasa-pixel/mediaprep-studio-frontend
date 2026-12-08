@@ -15,10 +15,18 @@ import {
   Settings,
 } from "lucide-react";
 
+const isAuto = profile => profile?.height === null;
+const dimensions = (profile, image) => {
+  const height = isAuto(profile) ? Math.max(1, Math.round(profile.width * image.naturalHeight / image.naturalWidth)) : profile.height;
+  if (!Number.isInteger(height) || height > 8192 || profile.width * height > 32000000) throw new Error("Output exceeds the supported image dimensions.");
+  return { ...profile, height };
+};
+const heightLabel = profile => isAuto(profile) ? "Auto" : profile.height;
+
 async function renderImage(imageElement, profile, mode, area) {
       const canvas = document.createElement("canvas");
       canvas.width = profile.width;
-      canvas.height = profile.height;
+      canvas.height = dimensions(profile, imageElement).height;
 
       const context = canvas.getContext("2d");
 
@@ -40,7 +48,9 @@ async function renderImage(imageElement, profile, mode, area) {
         context.fillRect(0, 0, canvas.width, canvas.height);
       }
 
-      if (mode === "crop") {
+      if (isAuto(profile)) {
+        context.drawImage(imageElement, 0, 0, canvas.width, canvas.height);
+      } else if (mode === "crop") {
         const { x, y, width, height } = area;
 
         context.drawImage(
@@ -294,7 +304,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     ["Facebook Landscape Post", 1200, 630],
     ["LinkedIn Landscape Post", 1200, 627],
     ["YouTube Thumbnail", 1280, 720],
-  ].map(([name, width, height], i) => ({ id: i + 1, group: "Social Media", name, width, height, description: "Suggested social media dimensions.", format: "JPG", quality: 85 })));
+  ].map(([name, width, height], i) => ({ id: i + 1, group: "Social Media", name, width, height, description: "Suggested social media dimensions.", format: "JPG", quality: 85 })).concat([[776, 446, "D’n’d Background (adjustable height), Image, Image Compare, Image Puzzle, Object Slider, True-False (alternative)."], [776, 350, "Clickable-string, Fill in, Multi Choice, True-False."], [776, 320, "Fill in and Multi Choice (long text)."], [500, 500, "Clickable-string, D’n’d Items, Go to Page, Memory Items."], [500, 400, "Clickable (image + one word)."], [500, 350, "Go to Page."], [500, 250, "Go to Page."], [500, 226, "Matching Items."], [776, 378, "Flipcard (horizontal, image only)."], [495, 378, "Flipcard (horizontal, image + text)."], [1000, 574, "Gallery."], [600, 600, "Header Featured Image."], [1650, 800, "Hero Image (title, module or unit opening image)."], [776, null, "Hotspot (proportional height)."]] .map(([width,height,description],i)=>({id:`izzi-${i}`,group:"IZZI",name:`${width} × ${height ?? "Auto"}`,width,height,description,format:"JPG",quality:85}))));
   const [editingProfileId, setEditingProfileId] = useState(null);
   const [profileForm, setProfileForm] = useState({
     name: "",
@@ -450,21 +460,22 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         try {
           const image = await loadImage(asset.url);
           const w = image.naturalWidth, h = image.naturalHeight;
-          const scale = Math.max(profile.width/w, profile.height/h);
-          const cw = profile.width/scale, ch = profile.height/scale;
+          const target = dimensions(profile, image);
+          const scale = Math.max(target.width/w, target.height/h);
+          const cw = target.width/scale, ch = target.height/scale;
           const area = {x:(w-cw)/2,y:(h-ch)/2,width:cw,height:ch};
-          const upscale = batch.mode === 'crop' ? scale : Math.min(profile.width/w,profile.height/h);
+          const upscale = isAuto(profile) ? target.width/w : batch.mode === 'crop' ? scale : Math.min(profile.width/w,profile.height/h);
           if (upscale > 1.001 && batch.lowres === 'skip') {
             result = {assetId:asset.id,name:asset.name,status:'Skipped',reason:'Low resolution'};
           } else {
             const blob = await renderImage(image, profile, batch.mode, area);
             const ext = {JPG:'jpg',PNG:'png',WebP:'webp'}[profile.format];
-            result = {assetId:asset.id,name:`${asset.name.replace(/\.[^/.]+$/, '')}-${profile.width}x${profile.height}.${ext}`,status:'Processed',blob,url:makeUrl(blob),size:blob.size,type:blob.type,width:profile.width,height:profile.height};
+            result = {assetId:asset.id,name:`${asset.name.replace(/\.[^/.]+$/, '')}-${target.width}x${target.height}.${ext}`,status:'Processed',blob,url:makeUrl(blob),size:blob.size,type:blob.type,width:target.width,height:target.height};
           }
         } catch {
           result = {assetId:asset.id,name:asset.name,status:'Failed',reason:'Image could not be processed'};
         }
-        result = {...result, resultId:crypto.randomUUID(), profileId:profile.id, profileName:profile.name};
+        result = {...result, resultId:crypto.randomUUID(), profileId:profile.id, profileName:profile.name, autoHeight:isAuto(profile)};
         if (!mounted.current) return;
         setBatch(prev => ({...prev,results:[...prev.results,result]}));
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -645,7 +656,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       return;
     }
 
-    if (cropMode === "crop" && !croppedAreaPixels) {
+    if (!isAuto(selectedProfile) && cropMode === "crop" && !croppedAreaPixels) {
       setPreparationError(
         "Please adjust the crop area before preparing the image.",
       );
@@ -664,7 +675,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         imageElement.src = selectedImage.url;
       });
 
-      const upscale = cropMode === 'crop'
+      const target = dimensions(selectedProfile, imageElement);
+      const upscale = isAuto(selectedProfile) ? target.width / imageElement.naturalWidth : cropMode === 'crop'
         ? Math.max(selectedProfile.width / croppedAreaPixels.width, selectedProfile.height / croppedAreaPixels.height)
         : Math.min(selectedProfile.width / imageElement.naturalWidth, selectedProfile.height / imageElement.naturalHeight);
       if (upscale > 1.001 && !(await ask('The selected image area is smaller than the target dimensions. Enlarging may reduce image quality. Continue?', "Upscaling required", "Continue", "warning"))) return;
@@ -685,14 +697,14 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       setPreparedImage({
         blob,
         url: makeUrl(blob),
-        name: `${originalName}-${selectedProfile.width}x${selectedProfile.height}.${extension}`,
+        name: `${originalName}-${target.width}x${target.height}.${extension}`,
         size: blob.size,
         type: blob.type,
         width: selectedProfile.width,
-        height: selectedProfile.height,
+        height: target.height,
       });
-    } catch {
-      setPreparationError("Something went wrong while preparing the image.");
+    } catch (error) {
+      setPreparationError(error instanceof Error ? error.message : "Something went wrong while preparing the image.");
     } finally {
       setIsPreparing(false);
     }
@@ -845,15 +857,15 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       return;
     }
 
+    const autoHeight = profileForm.height === "Auto";
     if (
       !profileForm.width ||
-      !profileForm.height ||
-      Number(profileForm.width) <= 0 ||
+      (!autoHeight && (!profileForm.height ||
       Number(profileForm.height) <= 0 ||
-      !Number.isInteger(Number(profileForm.width)) ||
       !Number.isInteger(Number(profileForm.height)) ||
-      Number(profileForm.width) > 8192 || Number(profileForm.height) > 8192 ||
-      Number(profileForm.width) * Number(profileForm.height) > 32000000
+      Number(profileForm.height) > 8192 ||
+      Number(profileForm.width) * Number(profileForm.height) > 32000000)) ||
+      Number(profileForm.width) <= 0 || !Number.isInteger(Number(profileForm.width)) || Number(profileForm.width) > 8192
     ) {
       notify("Enter whole pixel dimensions up to 8192 per side and 32 megapixels total.");
       return;
@@ -863,7 +875,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const group_id = groups.find(g => g.name === selectedProfileGroup).id;
       const { profile: saved } = await profilesApi.saveProfile(token, editingProfileId, {
         group_id, name: profileForm.name.trim(), description: profileForm.description.trim(),
-        width: Number(profileForm.width), height: Number(profileForm.height),
+        width: Number(profileForm.width), height: autoHeight ? null : Number(profileForm.height),
         format: profileForm.format.toUpperCase(), quality: Number(profileForm.quality),
       });
       setProfiles(prev => editingProfileId !== null ? prev.map(p => p.id === editingProfileId ? normalizeProfile(saved) : p) : [...prev, normalizeProfile(saved)]);
@@ -879,7 +891,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                 name: profileForm.name,
                 description: profileForm.description,
                 width: Number(profileForm.width),
-                height: Number(profileForm.height),
+                height: autoHeight ? null : Number(profileForm.height),
                 format: profileForm.format,
                 quality: Number(profileForm.quality),
               }
@@ -893,7 +905,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
         name: profileForm.name,
         description: profileForm.description,
         width: Number(profileForm.width),
-        height: Number(profileForm.height),
+        height: autoHeight ? null : Number(profileForm.height),
         format: profileForm.format,
         quality: Number(profileForm.quality),
       };
@@ -919,7 +931,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       name: profile.name,
       description: profile.description,
       width: String(profile.width),
-      height: String(profile.height),
+      height: String(profile.height ?? "Auto"),
       format: profile.format,
       quality: profile.quality,
     });
@@ -1273,10 +1285,12 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                                 type="number"
                                 name="height"
                                 min="1"
-                                value={profileForm.height}
+                                value={profileForm.height === "Auto" ? "" : profileForm.height}
+                                disabled={profileForm.height === "Auto"}
                                 onChange={handleProfileChange}
-                                placeholder="e.g. 800"
+                                placeholder={profileForm.height === "Auto" ? "Auto" : "e.g. 800"}
                               />
+                              <label style={{display:"flex",alignItems:"center",gap:8}}><input style={{width:"auto"}} type="checkbox" checked={profileForm.height === "Auto"} onChange={e=>setProfileForm(prev=>({...prev,height:e.target.checked ? "Auto" : ""}))}/> Automatic height</label>
                             </div>
                           </div>
 
@@ -1399,7 +1413,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                               <h3>{profile.name}</h3>
                               <p>{profile.description}</p>
                               <p>
-                                {profile.width} × {profile.height} px
+                                {profile.width} × {heightLabel(profile)} px
                               </p>
                               <p>
                                 {profile.format} · Quality: {profile.quality}%
@@ -1495,7 +1509,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                   <div className="image-preview-section">
                     {selectedImage ? (
                       <>
-                        {selectedProfile && (
+                        {isAuto(selectedProfile) && <p>Proportional resize — original aspect ratio preserved.</p>}
+                        {selectedProfile && !isAuto(selectedProfile) && (
                           <div className="crop-controls">
                             <div className="crop-mode-buttons">
                               <button
@@ -1531,7 +1546,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                         )}
 
                         <div className="cropper-container" style={{pointerEvents: isPreparing ? "none" : undefined}}>
-                          {selectedProfile && cropMode === "crop" ? (
+                          {selectedProfile && !isAuto(selectedProfile) && cropMode === "crop" ? (
                             <Cropper
                               image={selectedImage.url}
                               crop={crop}
@@ -1554,7 +1569,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                           )}
                         </div>
 
-                        {selectedProfile && cropMode === "crop" && (
+                        {selectedProfile && !isAuto(selectedProfile) && cropMode === "crop" && (
                           <div className="zoom-control">
                             <label htmlFor="image-zoom">
                               Zoom: {zoom.toFixed(1)}×
@@ -1648,7 +1663,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                   <div className="settings-placeholder">
                     <span>Height</span>
                     <strong>
-                      {selectedProfile ? `${selectedProfile.height} px` : "—"}
+                      {selectedProfile ? isAuto(selectedProfile) ? "Auto (proportional)" : `${selectedProfile.height} px` : "—"}
                     </strong>
                   </div>
 
@@ -1730,15 +1745,15 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <div className="form-actions"><button className="primary-button" disabled={editBusy} onClick={applyBatchEdit}>{editBusy?'Preparing…':'Apply Adjustment'}</button><button className="secondary-button" disabled={editBusy} onClick={async ()=>{if((await ask("Discard unapplied adjustments?", "Discard adjustments", "Discard", "warning"))) setBatchEdit(null);}}>← Back to Batch Review</button></div>
           </div> : batch.phase === 'setup' ? <div className="profile-form">
             <p>{batch.groupMode ? batch.source.name : `${batch.ids.length} images selected`}</p>
-            {batch.groupMode ? <div className="form-group"><label htmlFor="batch-group">Profile Group</label><select id="batch-group" value={batch.groupName} onChange={e=>setBatch({...batch,groupName:e.target.value})}>{groups.map(g=><option key={g.name} value={g.name}>{g.name} ({profiles.filter(p=>p.group===g.name).length})</option>)}</select><p>{groupProfiles.length ? groupProfiles.map(p=>`${p.name} — ${p.width} × ${p.height} · ${p.format}`).join(' • ') : 'This group has no profiles yet.'}</p></div> : <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {p.height}</option>)}</select></div>}
-            <div className="form-group"><label htmlFor="batch-mode">Processing Mode</label><select id="batch-mode" value={batch.mode} onChange={e=>setBatch({...batch,mode:e.target.value})}><option value="fit">Fit — preserve entire image</option><option value="crop">Crop — automatic center crop</option></select></div>
+            {batch.groupMode ? <div className="form-group"><label htmlFor="batch-group">Profile Group</label><select id="batch-group" value={batch.groupName} onChange={e=>setBatch({...batch,groupName:e.target.value})}>{groups.map(g=><option key={g.name} value={g.name}>{g.name} ({profiles.filter(p=>p.group===g.name).length})</option>)}</select><p>{groupProfiles.length ? groupProfiles.map(p=>`${p.name} — ${p.width} × ${heightLabel(p)} · ${p.format}`).join(' • ') : 'This group has no profiles yet.'}</p></div> : <div className="form-group"><label htmlFor="batch-profile">Image Profile</label><select id="batch-profile" value={batch.profileId} onChange={e=>setBatch({...batch,profileId:e.target.value})}>{profiles.map(p=><option key={p.id} value={p.id}>{p.group} / {p.name} — {p.width} × {heightLabel(p)}</option>)}</select></div>}
+            <div className="form-group"><label htmlFor="batch-mode">Processing Mode</label><p>Automatic-height profiles always preserve the original proportions, regardless of this setting.</p><select id="batch-mode" value={batch.mode} onChange={e=>setBatch({...batch,mode:e.target.value})}><option value="fit">Fit — preserve entire image</option><option value="crop">Crop — automatic center crop</option></select></div>
             <div className="form-group"><label htmlFor="batch-lowres">Low-resolution images</label><select id="batch-lowres" value={batch.lowres} onChange={e=>setBatch({...batch,lowres:e.target.value})}><option value="skip">Skip and report</option><option value="allow">Allow upscaling</option></select></div>
             <div className="form-actions"><button className="primary-button" disabled={batch.groupMode && !groupProfiles.length} onClick={runBatch}>{batch.groupMode ? "Process Profile Group" : "Process Selected Images"}</button><button className="secondary-button" onClick={closeBatch}>Cancel</button></div>
           </div> : <>
             <p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
             <progress max={batch.total || 1} value={batch.results.length}/>
             <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p>
-            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : canSaveBatch ? "Unsaved results remain temporary. Saved results are stored in your project." : "Download your results as ZIP. To save to a project, start from an original image in My Projects."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.resultId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{batch.groupMode ? r.profileName : r.name}</h3>{batch.groupMode && <p>{r.name}</p>}<p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>Adjust Image</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={!canSaveBatch || batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>{batch.groupMode ? "← Back to Image Preparation" : "← Back to Project"}</button>{batch.groupMode && canSaveBatch && <button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch(true)}><ArrowLeft size={17} aria-hidden="true"/> Back to Project</button>}</div></>}
+            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : canSaveBatch ? "Unsaved results remain temporary. Saved results are stored in your project." : "Download your results as ZIP. To save to a project, start from an original image in My Projects."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.resultId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{batch.groupMode ? r.profileName : r.name}</h3>{batch.groupMode && <p>{r.name}</p>}<p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={r.autoHeight || batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>{r.autoHeight ? "Proportional resize" : "Adjust Image"}</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={!canSaveBatch || batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>{batch.groupMode ? "← Back to Image Preparation" : "← Back to Project"}</button>{batch.groupMode && canSaveBatch && <button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch(true)}><ArrowLeft size={17} aria-hidden="true"/> Back to Project</button>}</div></>}
           </>}
         </section></div>}
 </main>
