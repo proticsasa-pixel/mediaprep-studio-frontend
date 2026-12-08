@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 8, 2026  
-**Current priority:** Complete prioritized final regression checks, production deployment and submission documentation. IZZI integration is implemented, locally tested and pushed. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Current priority:** Complete final UI review, frontend/backend README files and submission presentation. Prioritized local regression checks passed; deployment is deferred pending instructor consultation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -815,3 +815,51 @@ December 8, 2026
 - Verify Git status and latest commits in both repositories before changes.
 - Continue with complete replacement files when practical, one observable test or terminal command at a time, and commit/push after verified milestones.
 - Keep local Flask and Vite running in separate terminals as needed. Terminal 3 was last in the backend directory; return to frontend for the documentation commit.
+
+
+## Progress Update – Final Local Regression Checks
+
+### Date
+December 8, 2026
+
+### Authentication and Ownership – Manual Tests Passed
+- IZZI Test account cannot see the Integration Test project or custom Social Media test profile.
+- Guest My Projects requires login. Unauthenticated project and protected original/processed file requests returned HTTP 401; an invalid JWT also returned 401 for the project endpoint.
+- Using a valid second-account JWT, requests for an existing project, original image file and processed image file belonging to Integration Test returned HTTP 404.
+- Cross-account project PUT returned 404; direct database inspection confirmed the original project name was unchanged.
+- Cross-account DELETE of a disposable empty Security Delete Test project returned 404. The project remained visible after refresh in the owner's workspace; the owner subsequently deleted it through the application.
+
+### Image Processing – Manual Tests Passed
+- Guest Entire Profile Group processing works without a Save All to Project control.
+- Unsaved group results trigger a warning on Back to Project; Cancel retains results, and confirming returns to the originating project.
+- IZZI group processing with low-resolution Skip produces skipped results; the downloaded ZIP contains the same number of files as successfully processed results.
+- Independent Finder inspection confirmed an exported fixed-size image at 500 × 500 px and an automatic-height output at 776 × 1033 px.
+- ESLint (`npm run lint`, `eslint .`) completed without reported errors.
+- Production frontend build (`npm run build`) passed: Vite 8.4.0, 2210 modules, 241 ms; HTML 0.45 kB, CSS 20.78 kB, JS 407.29 kB (gzip 0.29, 4.50 and 121.42 kB respectively).
+
+### Git Checkpoint
+- Latest confirmed frontend application commit: `0f2ad2a`.
+- Latest confirmed backend commit: `634db86`.
+- Previous frontend documentation commit: `4b6f6e5` — Update project status after IZZI profiles integration.
+- No application code changes were made during this regression stage. Commit and push this documentation update next; verify Git status rather than assuming a clean working tree.
+
+### Deployment Decision
+- Deployment is deferred until consultation with instructors about submission requirements, acceptable hosting and demo availability.
+- The intended longer-term use is on an internal company server. A temporary public demonstration may be needed for course submission.
+- No hosting provider or production storage architecture has been selected. Preserve the current architecture until requirements are agreed; do not expose unpublished publishing materials in a public demo.
+
+### Remaining Limitations
+- Reported tests passed locally; they are not an exhaustive automated test suite or security audit.
+- Direct cross-account profile/group mutation, owner positive-control file retrieval in this regression stage, batch partial failure/retry and duplicate-save prevention, empty groups, remaining dialog paths, responsive layout and accessibility have not all been separately verified.
+- Automatic-height width was independently confirmed for one exported file; this does not verify all formats, dimensions or aspect ratios.
+- Earlier backend/storage limitations remain applicable. Production deployment, persistent production storage and deployed end-to-end tests remain pending.
+- Test data remains local. Do not include credentials, JWTs, private backups or real publishing assets in public repositories or demo data.
+
+### Next Steps and Resume Instructions
+1. Save this document as `frontend/docs/PROJECT_STATUS.md`, commit and push it in the frontend repository.
+2. Complete the final UI review and address blocking defects only; avoid new feature expansion. Prioritize remaining edge-case checks according to the submission deadline.
+3. Prepare accurate README files for both repositories, including local setup, environment variables, migrations, features and known limitations.
+4. Prepare the submission presentation and instructor Q&A, including architecture, authentication, ownership, image processing and persistence.
+5. Consult instructors before selecting deployment infrastructure; if required, configure production services and verify deployed functionality.
+- Continue one observable test or terminal command at a time. Use terminal 3 in frontend for Git commands; keep Flask and Vite in separate terminals as needed.
+- Read this latest checkpoint first. Earlier sections are historical milestones, not current task lists.
