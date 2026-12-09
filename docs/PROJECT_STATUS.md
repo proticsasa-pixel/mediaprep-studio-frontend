@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
-**Last updated:** December 8, 2026  
-**Current priority:** Complete final UI review, frontend/backend README files and submission presentation. Prioritized local regression checks passed; deployment is deferred pending instructor consultation. The latest checkpoint is recorded at the end of this document; earlier sections are historical milestones.
+**Last updated:** December 9, 2026  
+**Current priority:** Prepare frontend/backend README files and the Friday, December 11 submission presentation. Final UI corrections and prioritized local regression tests passed. The instructor approved a localhost presentation; deployment is deferred. Read the latest checkpoint at the end; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -863,3 +863,46 @@ December 8, 2026
 5. Consult instructors before selecting deployment infrastructure; if required, configure production services and verify deployed functionality.
 - Continue one observable test or terminal command at a time. Use terminal 3 in frontend for Git commands; keep Flask and Vite in separate terminals as needed.
 - Read this latest checkpoint first. Earlier sections are historical milestones, not current task lists.
+
+## Progress Update – Final UI Polish and Navigation Behavior
+
+### Date
+December 9, 2026
+
+### Completed and Manually Verified
+- Reviewed Dashboard, My Projects, project details, Image Profiles, IZZI profile cards, Image Preparation, Settings, sidebar and My Account.
+- Centered project and profile creation/edit forms; aligned profile card actions and improved navigation styling.
+- Processed version lists are collapsed by default and can be expanded and collapsed independently.
+- Implemented the instructor-requested compact upload area after image selection. Verified replacement via Choose Image and drag and drop, and restoration of full upload height after Remove.
+- Reviewed Crop controls, zoom styling and Prepared Image panel; verified single-image 776 × 446 JPG processing and download.
+- Group results dialog supports internal scrolling with action buttons remaining visible. Verified IZZI Fit processing: 14 successful outputs, zero skipped or failed; extracted ZIP contained 14 images.
+- Corrected the Edit Image Profile subtitle to describe editing rather than creation.
+- Removed unconditional logout warning. Verified immediate logout after viewing an unchanged project, warning for an unexported prepared result, cancellation retaining that result, and immediate logout after initiating download.
+- Corrected loss of prepared results when navigating away from Image Preparation and returning. Verified Dashboard round trip and canceled logout both preserve the prepared result.
+- Downloaded results remain available for repeat download during the session; the Guest workspace was empty after logout.
+- Verified single-image Save to Project and persistence of the saved version after browser refresh.
+- Settings clearly identifies planned functionality rather than claiming it is implemented.
+
+### Verification and Git Checkpoint
+- ESLint (`npm run lint`, `eslint .`) passed without reported errors after the final changes.
+- Production build (`npm run build`) passed: Vite 8.4.0, 2210 modules, 254 ms. HTML 0.45 kB, CSS 23.50 kB, JavaScript 412.10 kB; gzip 0.29, 5.09 and 123.02 kB respectively.
+- Frontend `main`: `496607d` — Finalize UI polish and improve logout and navigation behavior.
+- Changed files: `src/App.css`, `src/App.jsx` (93 insertions, 39 deletions). Push confirmed: `abde137..496607d`.
+- Latest confirmed backend application commit: `634db86`; no backend or database schema changes during this UI milestone.
+- This documentation update still needs its own commit and push.
+
+### Delivery Decision and Remaining Limitations
+- Instructor approved presenting the application on localhost on Friday, December 11, 2026. Public deployment is not required for this presentation. Do not introduce hosting changes before the demo.
+- Core full-stack MVP and final UI corrections passed the reported manual checks; this is not exhaustive automated coverage or a security/accessibility audit.
+- Download initiation is observable, but successful saving to disk cannot be reliably confirmed by the browser. Not every dirty-form or batch discard/retry path was separately retested after the final changes.
+- Earlier backend, storage, responsive and accessibility limitations remain applicable. Use non-sensitive demonstration images; keep credentials, JWTs and private backups out of public repositories.
+- Preserve the current working architecture and workflow; no new feature expansion or additional Git branches are planned before presentation.
+
+### Next Steps and Resume Instructions
+1. Replace `frontend/docs/PROJECT_STATUS.md` with this updated document, commit and push.
+2. Prepare accurate README files for both repositories: features, prerequisites, local setup, environment variables, database migrations, run commands and known limitations. Inspect existing README files and relevant configuration before drafting.
+3. Prepare the Friday presentation and instructor Q&A: problem, target users, live demo, architecture, JWT authentication, ownership, image processing, persistence and future improvements.
+4. Rehearse the local demo with Flask, PostgreSQL and Vite running; verify login and representative workflows using safe test images.
+- Continue one terminal command or observable test at a time, using complete replacement files when practical. Run lint/build and commit/push any further tested code changes.
+- Keep Flask and Vite in separate terminals; terminal 3 is in frontend for Git commands.
+- Read this checkpoint first. Earlier sections describe historical stages, not current outstanding tasks.
