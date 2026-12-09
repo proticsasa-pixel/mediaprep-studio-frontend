@@ -7,6 +7,7 @@ import { authApi, profilesApi, projectsApi, assetsApi, versionsApi } from "./api
 
 import {
   ArrowLeft,
+  Images, HardDrive, CheckCircle, Palette, Languages, ShieldCheck, ChevronDown,
   LayoutDashboard,
   FolderOpen,
   UploadCloud,
@@ -207,7 +208,7 @@ function ProjectCards({ items, onOpen, onEdit, onDelete, onUpload }) {
   return <div className="projects-grid">{items.map(p => <article className="project-card" key={p.id}>
     <div className="project-image project-cover"><ProjectCover key={p.assets[0]?.url || 'empty'} asset={p.assets[0]}/></div>
     <div className="project-info"><h3>{p.name}</h3><p>{p.description || 'No description'}</p><div className="project-meta"><span>{p.assets.length} images</span><span>{p.assets.reduce((n,a)=>n+a.versions.length,0)} processed</span></div>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>onOpen(p)}>Open Project</button><label className="secondary-button project-upload-button">Upload Images<input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label={`Upload images to ${p.name}`} onChange={e=>onUpload(e,p.id)}/></label><button className="secondary-button" onClick={()=>onEdit(p)}>Edit</button><button className="secondary-button" onClick={()=>onDelete(p)}>Delete</button></div></div></article>)}</div>;
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}><button className="primary-button" onClick={()=>onOpen(p)}>Open Project</button><label className="secondary-button project-upload-button">Upload Images<input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label={`Upload images to ${p.name}`} onChange={e=>onUpload(e,p.id)}/></label><button className="secondary-button" onClick={()=>onEdit(p)}>Edit</button><button className="secondary-button delete-button" onClick={()=>onDelete(p)}>Delete</button></div></div></article>)}</div>;
 }
 
 function StudioDialog({ dialog, onResolve }) {
@@ -283,7 +284,18 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
     finally { setAuthBusy(false); }
   };
   const logout = async () => {
-    if (authBusy || !(await ask("Sign out? Temporary workspace changes will be discarded.", "Sign out", "Sign Out", "warning"))) return;
+    if (authBusy || isPreparing || projectBusy || profileBusy || batchBusy || zipBusy || editBusy) return;
+    const originalProject = projects.find(p => p.id === projectForm?.id);
+    const originalGroup = groups.find(g => g.name === groupForm?.original);
+    const originalProfile = profiles.find(p => p.id === editingProfileId);
+    const changed = (form, original, fields) => Boolean(form && fields.some(key => String(form[key] ?? '') !== String(original?.[key] ?? '')));
+    const profileBaseline = originalProfile ? {...originalProfile, height: originalProfile.height ?? 'Auto'} : {name:'', description:'', width:'', height:'', format:'JPG', quality:85};
+    const hasUnsavedChanges = changed(projectForm, originalProject, ['name','description']) ||
+      changed(groupForm, originalGroup, ['name','description']) ||
+      (isCreatingProfile && changed(profileForm, profileBaseline, ['name','description','width','height','format','quality'])) ||
+      Boolean(preparedImage && !preparedImage.downloadRequested) ||
+      Boolean(batch?.results.some(r => r.blob && !r.savedId && !r.downloadRequested));
+    if (hasUnsavedChanges && !(await ask("Sign out? Unsaved workspace changes will be discarded.", "Sign out", "Sign Out", "warning"))) return;
     setAuthBusy(true); setAuthNotice("");
     try { await onSignOut(); }
     catch (error) { setAuthNotice(error.message); }
@@ -384,7 +396,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
   const selectAssets = ids => setBatchSelection(prev => ({...prev, [projectId]: ids}));
   const closeBatch = async (returnToProject = false) => {
     if (batchBusy || zipBusy || projectLock.current) return;
-    if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId) && !(await ask("Discard unsaved batch results?", "Discard batch results", "Discard", "warning"))) return;
+    if (!batch?.saved && batch?.results.some(r => r.blob && !r.savedId && !r.downloadRequested) && !(await ask("Discard unsaved batch results?", "Discard batch results", "Discard", "warning"))) return;
     setZipError('');
     batch?.results.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
     setBatch(null);
@@ -435,6 +447,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
       const link = document.createElement('a');
       link.href = url; link.download = batch.groupMode ? 'MediaPrep-profile-group.zip' : 'MediaPrep-batch.zip';
       document.body.appendChild(link); link.click(); link.remove();
+      setBatch(prev => prev ? {...prev, results:prev.results.map(r => r.blob ? {...r, downloadRequested:true} : r)} : prev);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch { setZipError('Could not create ZIP. Please try again.'); }
     finally { setZipBusy(false); }
@@ -1074,7 +1087,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
           </a>
         </header>
 
-        {(["account", "settings", "login", "register"].includes(activePage)) && (
+        {activePage === "settings" && <section className="dashboard"><div className="welcome-section"><div><h1>Settings</h1><p>Personalize your MediaPrep Studio experience.</p></div></div><div className="preparation-panel settings-roadmap"><h3>Coming in a future release</h3><p>These features are planned and are not yet available.</p>{[[SlidersHorizontal,"Image Processing Preferences","Default format, quality and processing mode."],[Palette,"Appearance","Light and dark interface themes."],[Languages,"Language","Multilingual user interface."],[ShieldCheck,"Account Security","Password management and security preferences."]].map(([Icon,title,description])=><div className="roadmap-item" key={title}><Icon size={24} aria-hidden="true"/><div><h3>{title}</h3><p>{description}</p></div></div>)}<p>Persistent user preferences are planned for a future development phase.</p></div></section>}
+        {(["account", "login", "register"].includes(activePage)) && (
           <section className="dashboard">
             <div className="welcome-section">
               <div><h1>{{account:"My Account",settings:"Settings",login:"Login",register:"Create Account"}[activePage]}</h1>
@@ -1082,8 +1096,8 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             </div>
             <div className="profile-form" style={{background:"white",padding:24,borderRadius:12,border:"1px solid #DCE4EA"}}>
               <p style={{margin:0,color:"#64748B"}}>{user ? "Signed in. Profiles, projects, original images and saved processed versions are stored in your account." : "Guest mode — prepare and download images. Sign in to access projects. Temporary changes are not saved."}</p>
-              {(activePage === "account" || activePage === "settings") ? <>
-                <h3 style={{margin:0,color:"#173B56"}}>{activePage === "account" ? "Account status" : "Account settings"}</h3>
+              {activePage === "account" ? <>
+                <h3 style={{margin:0,color:"#173B56"}}>Account status</h3>
                 <p style={{margin:0}}>{user ? `${user.name} · ${user.email}` : "Not signed in"}</p>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                   {!user && <button className="primary-button" onClick={()=>openAccountPage("login")}>Login</button>}
@@ -1091,7 +1105,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                   {user && <button className="secondary-button" disabled={authBusy} onClick={logout}>Logout</button>}
                 </div>
                 {authNotice && <p role="alert">{authNotice}</p>}
-                {activePage === "settings" && <p style={{margin:0}}>Account preferences and password changes require a connected account.</p>}
+
               </> : <form className="profile-form" style={{marginTop:0}} key={activePage} onSubmit={submitAccountForm}>
                 {activePage === "register" && <div className="form-group"><label htmlFor="account-name">Full name</label><input id="account-name" name="name" autoComplete="name" required maxLength={120}/></div>}
                 <div className="form-group"><label htmlFor="account-email">Email</label><input id="account-email" name="email" type="email" autoComplete="email" required/></div>
@@ -1122,28 +1136,28 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
             <div className="stats-grid">
               <div className="stat-card">
-                <div className="stat-icon">▣</div>
+                <div className="stat-icon"><FolderOpen size={22} aria-hidden="true"/></div>
                 <div className="stat-label">Total Projects</div>
                 <div className="stat-value">{projects.length}</div>
                 <div className="stat-note">Projects created</div>
               </div>
 
               <div className="stat-card">
-                <div className="stat-icon">▧</div>
+                <div className="stat-icon"><Images size={22} aria-hidden="true"/></div>
                 <div className="stat-label">Total Images</div>
                 <div className="stat-value">{allAssets.length}</div>
                 <div className="stat-note">Images uploaded</div>
               </div>
 
               <div className="stat-card">
-                <div className="stat-icon">✓</div>
+                <div className="stat-icon"><CheckCircle size={22} aria-hidden="true"/></div>
                 <div className="stat-label">Processed Images</div>
                 <div className="stat-value">{allVersions.length}</div>
                 <div className="stat-note">Successfully processed</div>
               </div>
 
               <div className="stat-card">
-                <div className="stat-icon">▤</div>
+                <div className="stat-icon"><HardDrive size={22} aria-hidden="true"/></div>
                 <div className="stat-label">Storage Used</div>
                 <div className="stat-value">{(storage / 1048576).toFixed(1)} MB</div>
                 <div className="stat-note">Total storage</div>
@@ -1157,14 +1171,14 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                   Your latest image preparation projects
                 </p>
               </div>
-              <span>{projects.length} projects</span>
+              <span>{projects.length} {projects.length === 1 ? "project" : "projects"}</span>
             </div>
-            {projects.length ? <ProjectCards items={projects.slice(0,3)} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><div className="empty-icon">▧</div><h3>No projects yet</h3><p>Create your first project to organize your images.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
+            {projects.length ? <ProjectCards items={projects.slice(0,3)} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><div className="empty-icon"><FolderOpen size={28} aria-hidden="true"/></div><h3>No projects yet</h3><p>{user ? "Create your first project to organize your images." : "Sign in to create and save projects. You can prepare and download images as a guest."}</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}
           </section>
         )}
         {user && activePage === "projects" && projectLoad === "ready" && <section className="dashboard" inert={projectBusy || batch ? true : undefined} aria-busy={projectBusy}>
           <div className="welcome-section"><div><h1>{currentProject ? currentProject.name : 'My Projects'}</h1><p>{currentProject ? currentProject.description : 'Manage and organize your image preparation projects.'}</p></div>{projects.length > 0 && !projectForm && !currentProject && <button className="primary-button" onClick={newProject}>+ New Project</button>}</div>
-          {projectForm ? <form className="profile-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" maxLength={2000} value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
+          {projectForm ? <form className="profile-form centered-form" onSubmit={saveProject}><h2>{projectForm.id ? 'Edit Project' : 'New Project'}</h2><div className="form-group"><label htmlFor="project-name">Project Name</label><input id="project-name" required maxLength={100} value={projectForm.name} onChange={e=>setProjectForm({...projectForm,name:e.target.value})}/></div><div className="form-group"><label htmlFor="project-description">Description</label><textarea id="project-description" maxLength={2000} value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></div><div className="form-actions"><button className="primary-button" type="submit">Save Project</button><button className="secondary-button" type="button" onClick={()=>setProjectForm(null)}>Cancel</button></div></form> : currentProject ? <>
           <div className="section-heading"><button className="project-back-button" onClick={()=>setProjectId(null)}><ArrowLeft size={17} aria-hidden="true"/> Back to Projects</button><span>{currentProject.assets.length} images</span></div>
           <ProjectUpload busy={projectBusy} onUpload={files => uploadProjectFiles(files, currentProject.id)}/>
           {!currentProject.assets.length && <div className="empty-state"><h3>No images yet</h3><p>Add images to start preparing them.</p></div>}
@@ -1173,14 +1187,15 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <span>{selectedAssets.length} selected</span>
             <button className="primary-button" disabled={!selectedAssets.length || !profiles.length} onClick={()=>setBatch({ids:selectedAssets.map(a=>a.id),profileId:String(profiles[0].id),mode:'fit',lowres:'skip',phase:'setup',results:[]})}>Batch Process</button>
           </div>}
-          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image project-original-preview"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button" onClick={()=>deleteAsset(currentProject,a)}>Delete</button></div><h4>Processed versions ({a.versions.length})</h4>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} className="project-version-preview"/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB · {v.persisted ? "Saved" : "Temporary"}</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button" onClick={()=>deleteVersion(currentProject,a,v)}>Delete</button></div></div>)}</div></article>)}</div>
-          </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} projects</span></div>{projects.length ? <ProjectCards items={projects} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
+          <div className="projects-grid">{currentProject.assets.map(a=><article className="project-card" key={a.id}><label className="batch-select"><input type="checkbox" checked={selectedAssets.some(x=>x.id===a.id)} onChange={e=>selectAssets(e.target.checked ? [...selectedAssets.map(x=>x.id),a.id] : selectedAssets.filter(x=>x.id!==a.id).map(x=>x.id))}/> Select image</label><div className="project-image project-original-preview"><img src={a.url} alt={a.name}/></div><div className="project-info"><h3 style={{overflowWrap:'anywhere'}}>{a.name}</h3><p>Original · {(a.size/1024).toFixed(1)} KB</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="primary-button" disabled={isPreparing} onClick={()=>prepareAsset(currentProject,a)}>Prepare Image</button><a className="secondary-button" href={a.url} download={a.name}>Download</a><button className="secondary-button delete-button" onClick={()=>deleteAsset(currentProject,a)}>Delete</button></div><details className="version-disclosure"><summary><Images size={16} aria-hidden="true"/> Processed versions ({a.versions.length}) <ChevronDown size={16} aria-hidden="true"/></summary>{a.versions.map(v=><div key={v.id} style={{borderTop:'1px solid #E2E8F0',padding:'12px 0'}}><img src={v.url} alt={v.name} className="project-version-preview"/><p style={{overflowWrap:'anywhere'}}>{v.name}</p><p>{v.width} × {v.height} px · {(v.size/1024).toFixed(1)} KB · {v.persisted ? "Saved" : "Temporary"}</p><div style={{display:'flex',gap:8}}><a className="secondary-button" href={v.url} download={v.name}>Download</a><button className="secondary-button delete-button" onClick={()=>deleteVersion(currentProject,a,v)}>Delete</button></div></div>)}</details></div></article>)}</div>
+          </> : <><div className="section-heading"><h2>All Projects</h2><span>{projects.length} {projects.length === 1 ? "project" : "projects"}</span></div>{projects.length ? <ProjectCards items={projects} onOpen={p=>{setProjectId(p.id);setProjectForm(null);setActivePage("projects");}} onEdit={p=>{setActivePage("projects");setProjectId(p.id);setProjectForm({id:p.id,name:p.name,description:p.description});}} onDelete={deleteProject} onUpload={addProjectImages}/> : <div className="empty-state"><h3>No projects yet</h3><p>Create your first project to get started.</p><button className="primary-button" onClick={newProject}>Create your first project</button></div>}</>}
         </section>}
         {token && profileLoad !== "ready" && <section className="dashboard"><p role="status">{profileLoad === "loading" ? "Loading saved profiles…" : profileError}</p>{profileLoad === "error" && <button className="secondary-button" onClick={() => { setProfileError(""); setProfileLoad("loading"); setProfileRetry(n => n + 1); }}>Retry loading profiles</button>}</section>}
         {activePage === "profiles" && profileLoad === "ready" && (
           <section className="dashboard" aria-busy={profileBusy}>
             {profileError && <p role="alert">{profileError}</p>}
             <fieldset disabled={profileBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
+            {selectedProfileGroup === null && !groupForm && <>
             <div className="welcome-section">
               <div>
                 <h1>Image Profiles</h1>
@@ -1200,15 +1215,16 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               <span>{groups.length} groups · {profiles.length} profiles</span>
             </div>
 
+            </>}
             {selectedProfileGroup === null ? (
               <>
-                {groupForm && <form className="profile-form" onSubmit={saveGroup}>
+                {groupForm && <form className="profile-form centered-form" onSubmit={saveGroup}>
                   <h3>{groupForm.original === null ? "New Group" : "Edit Group"}</h3>
                   <div className="form-group"><label htmlFor="group-name">Group Name</label><input id="group-name" required maxLength={80} value={groupForm.name} onChange={e => setGroupForm(prev => ({ ...prev, name: e.target.value }))} /></div>
                   <div className="form-group"><label htmlFor="group-description">Description</label><textarea id="group-description" value={groupForm.description} onChange={e => setGroupForm(prev => ({ ...prev, description: e.target.value }))} /></div>
                   <div className="profile-card-actions"><button type="submit" className="primary-button">Save Group</button><button type="button" className="secondary-button" onClick={() => setGroupForm(null)}>Cancel</button></div>
                 </form>}
-                <div className="profile-groups">
+                <div className="profile-groups" hidden={Boolean(groupForm)}>
                   {groups.map(group => <div className="profile-group" key={group.name}>
                     <div className="profile-group-icon"><SlidersHorizontal size={24} /></div>
                     <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -1217,7 +1233,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                       <div className="profile-card-actions" style={{ flexWrap: "wrap", marginTop: 12 }}>
                         <button className="primary-button" onClick={() => { setGroupForm(null); handleCancelProfileForm(); setSelectedProfileGroup(group.name); }}>View Profiles</button>
                         <button className="secondary-button" onClick={() => setGroupForm({ original: group.name, name: group.name, description: group.description })}>Edit</button>
-                        <button className="secondary-button" onClick={() => deleteGroup(group.name)}>Delete</button>
+                        <button className="secondary-button delete-button" onClick={() => deleteGroup(group.name)}>Delete</button>
                       </div>
                     </div>
                   </div>)}
@@ -1227,14 +1243,15 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
               <div className="profile-group-view">
                 {isCreatingProfile ? (
                   <div>
-                    <div className="welcome-section">
+                    <button className="project-back-button back-project" onClick={handleCancelProfileForm}><ArrowLeft size={17} aria-hidden="true"/> Back to Profiles</button>
+                    <div className="centered-form profile-editor">
                       <div>
                         <h1>
                           {editingProfileId !== null
                             ? "Edit Image Profile"
                             : "New Image Profile"}
                         </h1>
-                        <p>Create a new profile for {selectedProfileGroup}.</p>
+                        <p>{editingProfileId !== null ? "Edit an existing profile for" : "Create a new profile for"} {selectedProfileGroup}.</p>
                         <div className="profile-form">
                           <div className="form-group">
                             <label htmlFor="profile-name">Profile Name</label>
@@ -1344,13 +1361,6 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                         </div>
                       </div>
                     </div>
-
-                    <button
-                      className="secondary-button"
-                      onClick={handleCancelProfileForm}
-                    >
-                      ← Back to Profiles
-                    </button>
                   </div>
                 ) : (
                   <>
@@ -1372,10 +1382,10 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                     </div>
 
                     <button
-                      className="secondary-button"
+                      className="project-back-button back-project"
                       onClick={() => setSelectedProfileGroup(null)}
                     >
-                      ← Back to Profile Groups
+                      <ArrowLeft size={17} aria-hidden="true"/> Back to Profile Groups
                     </button>
 
                     <div className="section-heading">
@@ -1430,7 +1440,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
 
                                 <button className="secondary-button" type="button" onClick={() => duplicateProfile(profile)}>Duplicate</button>
                                 <button
-                                  className="secondary-button"
+                                  className="secondary-button delete-button"
                                   type="button"
                                   onClick={() =>
                                     handleDeleteProfile(profile.id)
@@ -1478,7 +1488,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                   <h3>Upload Image</h3>
                   <p>Choose an image from your computer to get started.</p>
 
-                  <div className="upload-area" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); handleImageSelect({ target: { files: event.dataTransfer.files, value: "" } }); }}>
+                  <div className={`upload-area${selectedImage ? " upload-compact" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); handleImageSelect({ target: { files: event.dataTransfer.files, value: "" } }); }}>
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -1554,8 +1564,9 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                               aspect={
                                 selectedProfile.width / selectedProfile.height
                               }
-                              onCropChange={(value) => { setCrop(value); if (preparedImage) clearPreparedImage(); }}
-                              onZoomChange={(value) => { setZoom(value); if (preparedImage) clearPreparedImage(); }}
+                              onCropChange={setCrop}
+                              onZoomChange={setZoom}
+                              onInteractionStart={() => { if (preparedImage) clearPreparedImage(); }}
                               onCropComplete={(_, croppedAreaPixels) =>
                                 setCroppedAreaPixels(croppedAreaPixels)
                               }
@@ -1694,7 +1705,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                 )}
 
                 {preparedImage && (
-                  <div className="prepared-result">
+                  <div className="prepared-result preparation-panel">
                     <h3>Prepared Image</h3>
 
                     <img
@@ -1724,6 +1735,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
                     <a
                       href={preparedImage.url}
                       download={preparedImage.name}
+                      onClick={() => setPreparedImage(prev => prev ? {...prev, downloadRequested:true} : prev)}
                       className="primary-button"
                     >
                       Download Image
@@ -1735,7 +1747,7 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
           </section>
         )}
               {batch && <div className="batch-overlay"><section className="batch-dialog preparation-panel" role="dialog" aria-modal="true" aria-labelledby="batch-title">
-          <h3 id="batch-title">{batch.groupMode ? "Entire Profile Group" : "Batch Image Preparation"}</h3>
+          <h3 className="batch-title" id="batch-title">{batch.groupMode ? "Entire Profile Group" : "Batch Image Preparation"}</h3>
           {batchEdit && editAsset && editProfile ? <div className="batch-editor">
             <h4>{editAsset.name}</h4><p>{editProfile.name} · {editProfile.width} × {editProfile.height} px</p>
             <div className="crop-mode-buttons">{['crop','fit'].map(mode => <button key={mode} disabled={editBusy} className={batchEdit.mode===mode?'active':''} onClick={()=>{editArea.current=null;setBatchEdit(prev=>({...prev,mode,crop:{x:0,y:0},zoom:1}));}}>{mode==='crop'?'Crop':'Fit'}</button>)}</div>
@@ -1750,10 +1762,10 @@ function Workspace({ user, token, onExpired, onSignIn, onSignOut }) {
             <div className="form-group"><label htmlFor="batch-lowres">Low-resolution images</label><select id="batch-lowres" value={batch.lowres} onChange={e=>setBatch({...batch,lowres:e.target.value})}><option value="skip">Skip and report</option><option value="allow">Allow upscaling</option></select></div>
             <div className="form-actions"><button className="primary-button" disabled={batch.groupMode && !groupProfiles.length} onClick={runBatch}>{batch.groupMode ? "Process Profile Group" : "Process Selected Images"}</button><button className="secondary-button" onClick={closeBatch}>Cancel</button></div>
           </div> : <>
-            <p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
+            <div className="batch-progress"><p role="status">{batch.phase==='running'?'Processing…':batch.stopped?'Processing stopped':'Processing complete'} — {batch.results.length} / {batch.total}</p>
             <progress max={batch.total || 1} value={batch.results.length}/>
-            <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p>
-            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><p>{batch.saved ? "Results saved to project." : canSaveBatch ? "Unsaved results remain temporary. Saved results are stored in your project." : "Download your results as ZIP. To save to a project, start from an original image in My Projects."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.resultId}>{r.url && <img src={r.url} alt={r.name}/>}<h3>{batch.groupMode ? r.profileName : r.name}</h3>{batch.groupMode && <p>{r.name}</p>}<p>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={r.autoHeight || batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>{r.autoHeight ? "Proportional resize" : "Adjust Image"}</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}<div className="form-actions batch-final-actions"><button className="primary-button" disabled={!canSaveBatch || batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="secondary-button" disabled={projectBusy || zipBusy} onClick={closeBatch}>{batch.groupMode ? "← Back to Image Preparation" : "← Back to Project"}</button>{batch.groupMode && canSaveBatch && <button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch(true)}><ArrowLeft size={17} aria-hidden="true"/> Back to Project</button>}</div></>}
+            <p>{batch.results.filter(r=>r.status==='Processed').length} processed · {batch.results.filter(r=>r.status==='Skipped').length} skipped · {batch.results.filter(r=>r.status==='Failed').length} failed</p></div>
+            {batchBusy ? <button className="secondary-button" onClick={()=>{batchStop.current=true;}}>Stop after current image</button> : <><div className="batch-review-body"><p>{batch.saved ? "Results saved to project." : canSaveBatch ? "Unsaved results remain temporary. Saved results are stored in your project." : "Download your results as ZIP. To save to a project, start from an original image in My Projects."}</p><div className="batch-results">{batch.results.map(r=><article className="profile-card" key={r.resultId}>{r.url && <img src={r.url} alt={r.name}/>}<h3 title={batch.groupMode ? r.profileName : r.name}>{batch.groupMode ? r.profileName : r.name}</h3>{batch.groupMode && <p className="batch-filename" title={r.name}>{r.name}</p>}<p className={r.status === "Processed" ? "processed-status" : ""}>{r.status}{r.reason ? ` — ${r.reason}` : ''}{r.adjusted ? ' · Adjusted' : ''}{r.savedId ? ' · Saved' : ''}</p><button className="secondary-button" disabled={r.autoHeight || batch.saved || r.savedId || zipBusy || projectBusy} onClick={()=>openBatchEdit(r)}>{r.autoHeight ? "Proportional resize" : "Adjust Image"}</button></article>)}</div>{projectError && <p role="alert">{projectError}</p>}{zipError && <p role="alert">{zipError}</p>}</div><div className="form-actions batch-final-actions"><button className="primary-button" disabled={!canSaveBatch || batch.saved || projectBusy || zipBusy || !batch.results.some(r=>r.blob && !r.savedId)} onClick={saveBatch}>{projectBusy ? 'Saving…' : batch.saved ? 'Saved to Project' : 'Save All to Project'}</button><button className="secondary-button" disabled={projectBusy || zipBusy || !batch.results.some(r=>r.blob)} onClick={downloadBatch}>{zipBusy ? 'Creating ZIP…' : 'Download All as ZIP'}</button><button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch()}><ArrowLeft size={17} aria-hidden="true"/>{batch.groupMode ? "Back to Image Preparation" : "Back to Project"}</button>{batch.groupMode && canSaveBatch && <button className="project-back-button" disabled={projectBusy || zipBusy} onClick={()=>closeBatch(true)}><ArrowLeft size={17} aria-hidden="true"/> Back to Project</button>}</div></>}
           </>}
         </section></div>}
 </main>

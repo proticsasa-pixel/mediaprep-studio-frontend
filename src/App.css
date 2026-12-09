@@ -1240,3 +1240,45 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   outline-offset: 3px;
 }
 .project-back-button:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Final presentation polish */
+.nav-link:hover {background:#21465F;color:white;}
+.nav-link.active {background:#2B526D;color:white;box-shadow:inset 3px 0 #5AC4B7;}
+.stat-note,.project-meta,.profile-card p,.preparation-panel > p,.upload-area p,.upload-area span,.preview-placeholder,.settings-placeholder span,.image-file-info span {color:#526577;}
+.secondary-button.delete-button {color:#A33434;}
+.secondary-button.delete-button:hover {background:#FFF1F1;border-color:#A33434;}
+.version-disclosure {margin-top:16px;border-top:1px solid #DCE4EA;}
+.version-disclosure summary {display:flex;align-items:center;gap:8px;padding:14px 0;cursor:pointer;color:#173B56;font-weight:600;font-size:13px;list-style:none;}
+.version-disclosure summary::-webkit-details-marker {display:none;}
+.version-disclosure summary svg:last-child {margin-left:auto;flex-shrink:0;}
+.version-disclosure[open] summary svg:last-child {transform:rotate(180deg);}
+.projects-grid {align-items:start;}
+.profile-card {display:flex;flex-direction:column;}
+.profile-card .profile-card-actions {margin-top:auto;padding-top:16px;}
+.profile-card-actions .secondary-button {padding:8px 10px;}
+.centered-form {width:100%;max-width:560px;margin:24px auto;padding:28px;background:white;border:1px solid #DCE4EA;border-radius:12px;}
+.profile-editor h1 {font-size:24px;color:#173B56;margin:0 0 8px;}
+.profile-editor p {color:#526577;}
+.profile-editor .profile-form {margin:24px 0 0;}
+.profile-groups[hidden] {display:none;}
+.upload-area.upload-compact {min-height:0;padding:12px;gap:8px;flex-direction:row;flex-wrap:wrap;}
+.upload-compact > svg {width:24px;height:24px;}
+.upload-compact h3 {font-size:14px;margin:0;}
+.upload-compact > p {display:none;}
+.upload-compact > span {flex-basis:100%;}
+input[type="range"],input[type="checkbox"] {accent-color:#2A8C82;}
+.prepared-result {padding:24px;}
+.settings-roadmap {max-width:720px;}
+.roadmap-item {display:flex;gap:16px;align-items:flex-start;padding:18px 0;border-top:1px solid #E2E8F0;}
+.roadmap-item > svg {color:#24796F;flex-shrink:0;}
+.roadmap-item p {margin:0;color:#526577;font-size:13px;}
+.batch-dialog {display:flex;flex-direction:column;max-height:calc(100dvh - 40px);overflow:auto;}
+.batch-title,.batch-progress,.batch-final-actions {flex-shrink:0;}
+.batch-progress p {margin:8px 0;}
+.batch-review-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 4px;}
+.batch-final-actions {border-top:1px solid #DCE4EA;padding-top:12px;margin-top:12px;background:white;}
+.batch-results .profile-card > button {margin-top:auto;}
+.batch-results .profile-card {padding:14px;}
+.batch-filename {overflow-wrap:anywhere;}
+.batch-results .processed-status {color:#21786F;font-weight:600;}
+@media(max-width:600px){.centered-form{padding:18px;}.batch-overlay{padding:8px;}.batch-dialog{max-height:calc(100dvh - 16px);}.batch-final-actions{gap:6px;}.batch-final-actions button{font-size:12px;padding:8px;}}
