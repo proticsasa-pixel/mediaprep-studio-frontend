@@ -1,7 +1,7 @@
 # MediaPrep Studio — Project Status
 
 **Last updated:** December 9, 2026  
-**Current priority:** Prepare frontend/backend README files and the Friday, December 11 submission presentation. Final UI corrections and prioritized local regression tests passed. The instructor approved a localhost presentation; deployment is deferred. Read the latest checkpoint at the end; earlier sections are historical milestones.
+**Current priority:** Prepare and rehearse the Friday, December 11 submission presentation and instructor Q&A. Both README files are completed and pushed. Final UI corrections and prioritized local regression tests passed; localhost presentation is approved. Read the latest checkpoint at the end; earlier sections are historical milestones.
 
 ## 1. Project Overview
 
@@ -906,3 +906,37 @@ December 9, 2026
 - Continue one terminal command or observable test at a time, using complete replacement files when practical. Run lint/build and commit/push any further tested code changes.
 - Keep Flask and Vite in separate terminals; terminal 3 is in frontend for Git commands.
 - Read this checkpoint first. Earlier sections describe historical stages, not current outstanding tasks.
+
+## Progress Update – README Documentation Completed
+
+### Date
+December 9, 2026
+
+### Completed
+- Replaced the generic frontend README with English-language MediaPrep Studio documentation covering features, technology stack, local setup, architecture, commands, demo workflow and limitations.
+- Created the backend README covering installation, PostgreSQL configuration, migrations, JWT authentication, REST API routes, data models, image storage and known limitations.
+- Both README files were committed and successfully pushed to their respective public repositories.
+- No application code changes were made during this documentation milestone.
+
+### Git Checkpoint
+- Frontend application: `496607d` — Finalize UI polish and improve logout and navigation behavior.
+- Previous project status: `f57a241` — Update project status after final UI polish and testing.
+- Frontend main: `4c17a3d` — Add comprehensive frontend README documentation; push confirmed.
+- Backend application: `634db86` — Add default IZZI profiles and support automatic image height.
+- Backend main: `08a976a` — Add comprehensive backend README documentation; push confirmed.
+- This project status update requires its own frontend commit and push.
+
+### Delivery Status and Limitations
+- Planned application development and README documentation are complete for the local course demonstration.
+- Instructor approved localhost presentation on Friday, December 11, 2026. Production deployment remains deferred.
+- README setup instructions are based on the working development environment and have not been independently tested on a clean machine.
+- Previous testing, security, accessibility and production-storage limitations remain applicable. Do not claim exhaustive test coverage or production readiness.
+- Preserve the existing application and workflow; no new features are planned before the presentation.
+
+### Next Steps and Resume Instructions
+1. Replace `frontend/docs/PROJECT_STATUS.md` with this document. Return terminal 3 from backend to frontend, verify Git status, then commit and push the documentation.
+2. Prepare the presentation: publishing problem, target users, solution, key features, architecture, development decisions, limitations and future work. Confirm presentation duration and language with the user before finalizing.
+3. Prepare a concise live demonstration scenario and instructor Q&A covering React, Flask, PostgreSQL, JWT, ownership, CRUD, browser-based image processing and persistent storage.
+4. Rehearse the demo locally with PostgreSQL, Flask and Vite running. Use non-sensitive test images and verify representative workflows.
+- Continue one terminal command or observable test at a time. Do not introduce hosting changes or new features before the presentation.
+- Read this latest checkpoint first; previous sections are historical milestones.
